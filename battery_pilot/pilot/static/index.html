@@ -490,6 +490,17 @@ function stepNote(s) {
   return "";
 }
 
+// The weekday of a local ISO date (YYYY-MM-DD), whatever the browser's time zone.
+const weekday = (d) => new Date(d + "T12:00:00Z").toLocaleDateString([], {weekday: "long", timeZone: "UTC"});
+
+// One sentence on the winter level in a day plan: kept, or not kept because cycling pays.
+function winterNote(plan) {
+  const held = plan && plan.steps.find((s) => s.hold > 0);
+  if (held) return `Winter level ${fmt(held.hold, 0)}\u00a0% kept: cycling the battery does not pay at these prices.`;
+  return plan && (plan.winter_cycling || []).length
+    ? "Winter day: cycling the battery pays more at these prices than keeping the winter level." : "";
+}
+
 function planExtras(plan) {
   // Sentences for a plan that crosses the import limit or sells below the reserve / in winter.
   const out = [];
@@ -502,10 +513,13 @@ function planExtras(plan) {
     "buying the energy back later costs less.");
   const winter = plan && plan.steps.find((s) => s.hold > 0 && new Date(s.start) - new Date(plan.created) < 24 * 3600e3);
   if (winter) out.push(`Winter day: self-use stops at ${fmt(winter.hold, 0)} %; below it the house runs on the grid ` +
-    `(peak shaving), so the battery keeps ${fmt(winter.hold, 0)} % for the car. Nothing charges it back from the grid ` +
-    "for this; self-use returns 5 points above it.");
-  if (plan && plan.winter_unknown_from) out.push(`From ${new Date(plan.winter_unknown_from + "T12:00:00Z")
-    .toLocaleDateString([], {weekday: "long", timeZone: "UTC"})} the solar forecast does not reach yet: those hours are ` +
+    `(peak shaving), so the battery keeps ${fmt(winter.hold, 0)} % for the car. Cycling the battery does not pay at ` +
+    "these prices, so nothing charges it back from the grid for this; self-use returns 5 points above it.");
+  const cycling = (plan && plan.winter_cycling) || [];
+  if (cycling.length) out.push(`Winter level: on ${cycling.map(weekday).join(" and ")} cycling the battery pays more ` +
+    "than keeping it, so the plan charges at the cheapest hours as far as that pays and uses the battery for the house, " +
+    "also below the level.");
+  if (plan && plan.winter_unknown_from) out.push(`From ${weekday(plan.winter_unknown_from)} the solar forecast does not reach yet: those hours are ` +
     "shown as a normal day until it is known whether they are winter days.");
   const hold = plan && plan.steps.find((s) => modeOf(s) === "solar_hold");
   if (hold) out.push(`From ${hm(hold.start)} the solar surplus is exported and not stored (solar hold): ` +
@@ -1567,9 +1581,9 @@ function renderContracts() {
     $("co-" + k).textContent = start === undefined ? "–" : `${fmt(start, 0)} %`;
     slider.disabled = !p.plan && !p.chosen;
     $("cd-" + k).disabled = !p.chosen;
-    $("cf-" + k).textContent = p.default_from === undefined ? "" : p.chosen
+    $("cf-" + k).textContent = [p.default_from === undefined ? "" : p.chosen
       ? `Set by you. Default ${fmt(p.default_soc, 0)} %: ${FROM[p.default_from] || p.default_from}.`
-      : `Default: ${FROM[p.default_from] || p.default_from}.`;
+      : `Default: ${FROM[p.default_from] || p.default_from}.`, winterNote(p.plan)].filter(Boolean).join(" ");
     planChart($("cplan-" + k), p.plan, doc.day === doc.today ? doc.now : null,
               {scale, key: `cplan-${k}-${doc.day}`, targets: false, empty: p.error ? `No plan: ${p.error}.` : undefined});
   }

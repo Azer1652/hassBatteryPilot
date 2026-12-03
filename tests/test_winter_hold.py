@@ -1,9 +1,10 @@
 """The winter level: on a dull day self-use stops at `winter_hold_soc`, below it peak shaving, without
-a grid refill, without flipping the inverter back and forth, and the car may still use it."""
-from datetime import date, timedelta
+a grid refill, without flipping the inverter back and forth, and the car may still use it. Only on days
+when cycling the battery does not pay: on the others the plan charges and discharges as far as it pays."""
+from datetime import date, datetime, timedelta
 
 import pytest
-from fake_ha import TZ, FakeHA, utc
+from fake_ha import CHEAP_NIGHT, TZ, FakeHA, utc
 from test_car import day_of_quarters
 
 from pilot.app import App
@@ -11,7 +12,8 @@ from pilot.compare import replay_day
 from pilot.config import ConfigError, Options
 from pilot.controller import WINTER_BAND, WINTER_DWELL_S, Readings, decide
 from pilot.load import LoadProfile
-from pilot.planner import Slot, Step, is_winter_day, make_plan, optimize, winter_hold
+from pilot.planner import Slot, Step, cycling_pays, is_winter_day, make_plan, market_at, optimize, winter_hold
+from pilot.prices import PriceSlot
 from pilot.simulate import Battery
 from pilot.simulate import step as sim
 from pilot.tariffs import tariff
@@ -119,6 +121,77 @@ def test_the_level_is_let_go_on_the_evening_before_a_sunny_day():
     assert all(s.hold == 50 for s in unknown.steps if s.start.astimezone(TZ).date() == today)
 
 
+# ---------------------------------------------------------------- days when cycling pays
+DAY = utc(2026, 1, 14, 0, 0)                       # local midnight
+SPREAD = {**{h: 50.0 for h in range(1, 6)}, **{h: 800.0 for h in range(17, 20)}}    # EUR/MWh: cheap night, dear evening
+
+
+def hourly(days: list[dict[int, float]], base=300.0) -> list[PriceSlot]:
+    """Market prices per local hour from DAY, one dict {hour: EUR/MWh} per day, `base` elsewhere."""
+    out = []
+    for d, spans in enumerate(days):
+        for h in range(24):
+            t = datetime(2026, 1, 14 + d, h, tzinfo=TZ)
+            out.append(PriceSlot(t, t + timedelta(hours=1), spans.get(h, base)))
+    return out
+
+
+def day_buys(o, prices, kind="dynamic"):
+    t = tariff(kind, o)
+    hours = [datetime(2026, 1, 14, h, 30, tzinfo=TZ) for h in range(24)]
+    return [t.buy(h, market_at(prices, h)[0]) for h in hours], [0.6] * 24
+
+
+def test_cycling_pays_on_the_prices_not_on_the_contract():
+    b = Battery.from_options(OPTS)
+    flat_day = hourly([{}])
+    assert not cycling_pays(b, *day_buys(OPTS, flat_day), 50)                          # flat: nothing to gain
+    assert not cycling_pays(b, *day_buys(OPTS, flat_day, "fixed"), 50)                 # default day/night rates
+    assert cycling_pays(b, *day_buys(OPTS, hourly([SPREAD])), 50)                      # a dynamic spread
+    cheap = Options(battery_min_soc=10, winter_hold_soc=50, **CHEAP_NIGHT)
+    assert cycling_pays(Battery.from_options(cheap), *day_buys(cheap, flat_day, "fixed"), 50)   # a cheap night rate
+    # Flat but for one dear evening: the day's mean says no, the dear hours the battery covers say yes.
+    evening = day_buys(OPTS, hourly([{h: 600.0 for h in range(17, 21)}]))
+    buys = evening[0]
+    assert min(buys) / b.eta_c > sum(buys) / len(buys) * b.eta_d - b.wear_c_kwh
+    assert cycling_pays(b, *evening, 50)
+    assert not cycling_pays(b, [], [], 50) and not cycling_pays(b, buys, [0.0] * 24, 50)   # no use for it
+
+
+def dyn(o, start, prices, soc=60):
+    return make_plan(start, TZ, o, tariff("dynamic", o), prices, flat(0.6), flat(0.0), soc, peak_shave=True)
+
+
+@pytest.mark.parametrize("start", [DAY, DAY + timedelta(hours=10)])
+def test_on_a_day_when_cycling_pays_the_level_sets_nothing(start):
+    prices = hourly([SPREAD] * 3)
+    o80, off = Options(battery_min_soc=10, winter_hold_soc=80), Options(battery_min_soc=10)
+    p, free = dyn(o80, start, prices), dyn(off, start, prices)
+    assert all(s.hold == 0 for s in p.steps)
+    assert [(s.action, s.soc_end) for s in p.steps] == [(s.action, s.soc_end) for s in free.steps]
+    assert p.winter_cycling == ["2026-01-14", "2026-01-15"] and p.to_json()["winter_cycling"] == p.winter_cycling
+    night = [s for s in p.steps if s.start.astimezone(TZ).date() == date(2026, 1, 15) and s.start.astimezone(TZ).hour < 6]
+    assert any(s.action == "charge" for s in night)                                   # it charges at the cheap hours
+    assert min(s.soc_end for s in p.steps if s.start.astimezone(TZ).hour in (19, 20)) < 80   # and uses it below 80
+
+
+def test_the_fixed_plan_keeps_the_level_and_a_cheap_night_rate_cycles():
+    p = plan(OPTS, 0.0)
+    assert all(s.hold == 50 for s in p.steps) and p.winter_cycling == []
+    cheap = Options(battery_min_soc=10, winter_hold_soc=50, **CHEAP_NIGHT)
+    q = plan(cheap, 0.0)
+    assert all(s.hold == 0 for s in q.steps) and q.winter_cycling
+
+
+def test_the_choice_is_made_per_day():
+    prices = hourly([SPREAD, {}, {}])                                  # today a spread, tomorrow flat
+    p = dyn(OPTS, DAY, prices)
+    for s in p.steps:
+        d = (s.start + timedelta(hours=s.hours / 2)).astimezone(TZ).date()
+        assert s.hold == (0 if d == date(2026, 1, 14) else 50), s.start
+    assert p.winter_cycling == ["2026-01-14"]
+
+
 # ---------------------------------------------------------------- controller
 def step(action="self_use", hold=50.0):
     return Step(T0, 1.0, action, 60, 50, 0, 0, 0, 0, 27, 5, 0, hold=hold)
@@ -224,6 +297,36 @@ def test_the_replay_keeps_the_level():
            for o in (Options(battery_min_soc=10), OPTS)}
     assert out[50]["soc_end"] == pytest.approx(50, abs=1) and out[0]["soc_end"] < 45
     assert out[50]["grid_charged"] == pytest.approx(0, abs=0.05)
+
+
+def test_the_replay_cycles_on_a_day_when_that_pays():
+    recs = day_of_quarters()
+    load = LoadProfile()
+    load.learn_records(recs, TZ)
+    prices = hourly([SPREAD] * 3)
+    out = {o.winter_hold_soc: replay_day(recs, "dynamic", o, TZ, prices, load, lambda a, b: 0.0, 70.0, None,
+                                         peak_shave=True)
+           for o in (Options(battery_min_soc=10), OPTS)}
+    assert out[50] == out[0]                                            # the level sets nothing that day
+    assert out[50]["soc_end"] < 45
+
+
+@pytest.mark.slow
+async def test_a_dynamic_house_uses_the_battery_below_the_level_when_cycling_pays(tmp_path):
+    day = datetime(2026, 1, 14, tzinfo=TZ)
+    prices = [{"time": (day + timedelta(hours=h)).isoformat(), "price": SPREAD.get(h % 24, 300.0) / 1000}
+              for h in range(48)]
+    fake = FakeHA(T0, soc=60, load=lambda t: 0.8, pv=lambda t: 0.0, peak_shaving=True, prices=prices)
+    fake.s[CONTROL]["state"] = "on"
+    app = App(Options(battery_min_soc=10, winter_hold_soc=50, contract="dynamic"), fake,
+              data_dir=str(tmp_path / "d"), clock=lambda: fake.now)
+    assert await app.setup()
+    while fake.now < utc(2026, 1, 14, 23, 0):
+        await app.step()
+        fake.advance(timedelta(seconds=30))
+    assert app.plan.winter_cycling and all(s.hold == 0 for s in app.plan.steps)
+    assert fake.soc < 45                                                # self-use went on below the level
+    assert app.status()["plan"]["winter_cycling"] == app.plan.winter_cycling
 
 
 @pytest.mark.slow

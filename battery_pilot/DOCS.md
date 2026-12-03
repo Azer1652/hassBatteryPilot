@@ -30,8 +30,8 @@ paused for room under the limit, and solar hold's 0.3 kW threshold.
 
 - **Now:** the bar under the "now" line is the inverter's real mode. The figure at the top shows
   it too; in shadow mode it says what the inverter would do.
-- **Dashed lines** mark the winter level (on winter days) and minimum + peak buffer: the levels
-  where peak shaving starts.
+- **Dashed lines** mark the winter level (on winter days when it is kept) and minimum + peak
+  buffer: the levels where peak shaving starts.
 - **The tooltip** gives the inverter mode and why. When the plan's own energy count differs, it
   says so too. For example, in a sunny hour below the winter level the plan counts self-use
   (the sun charges the battery), while the inverter stays in peak shaving; the energy is the same.
@@ -218,8 +218,9 @@ Notes on the rules:
 - **Charge step:** only while the battery is below the step's SOC. Charging pauses in
   self-use while the house needs the room under the limit.
 - **Peak buffer:** only with *Peak buffer* set.
-- **Winter level:** only on a winter day with *Winter: keep the battery at* set, and while
-  the battery is less than 5 points above the level.
+- **Winter level:** only on a winter day with *Winter: keep the battery at* set, when it is kept
+  that day (cycling the battery does not pay, see below), and while the battery is less than 5
+  points above the level.
 - **Solar hold:** below 0.3 kW of surplus the inverter stays in self-use.
 
 ### What the plan chooses
@@ -252,7 +253,7 @@ below it. They differ in how they get back.
 
 | | Peak buffer (`peak_buffer_pct`) | Winter level (`winter_hold_soc`) |
 | --- | --- | --- |
-| When | Always | Winter days only, decided once per day |
+| When | Always | Winter days only, decided once per day, and only when cycling the battery does not pay that day |
 | Level | Minimum + buffer | The setting (only when above minimum + buffer) |
 | Peak shaving from | At or below the level | At or below the level |
 | Self-use again from | 2 points above it | 5 points above it, and at least 15 minutes after the last switch |
@@ -261,6 +262,23 @@ below it. They differ in how they get back.
 
 The band and the wait keep the inverter from flipping between self-use and peak shaving.
 Without a grid refill, only solar can lift the battery the 5 points back to self-use.
+
+**Kept only when cycling does not pay.** Keeping the level means the house runs on the grid
+while the battery waits. On a day when charging and discharging the battery pays more, the plan
+cycles it instead: it charges at the cheapest hours as far as that pays (below, up to or above
+the level) and uses the battery for the house, also below the level. The level then sets nothing
+that day. Whether cycling pays is decided per day from that day's prices, on every contract:
+
+- Take a kWh bought at the day's cheapest price, after the charge loss.
+- Compare it with the kWh it replaces in the day's dearest hours, after the discharge loss and
+  the battery wear. The dearest hours are the ones that the energy between the peak buffer and the
+  level would cover at your usual consumption.
+- If the first costs less, cycling pays.
+
+With the default fixed day and night rates it never pays, so the level is kept. On a dynamic
+contract it usually pays on a winter day: cheap night hours against a dear evening. A fixed
+contract with a much cheaper night rate cycles too. Prices and usual consumption decide it, not
+the battery level, so the answer stays the same through the day. The Plan tab says which it is.
 
 On the evening of a winter day followed by a day with enough sun (not a winter day), the winter
 level is let go from *Night start*: tomorrow's sun refills the battery, so what was kept would
@@ -378,6 +396,10 @@ contract (the *Plan* tab) steers the battery.
   A negative price is a bar below zero. Pale bars are hours whose dynamic price is not
   published yet (tomorrow's prices come out around 13:00): the plan then uses the price of the
   same hour a day earlier, as the live plan does.
+- **The winter level** (with *Winter: keep the battery at* set, on a winter day): the note under
+  each chart says whether that contract keeps it or cycles the battery because that pays more at
+  its prices (see *The peak buffer and the winter level*). Fixed usually keeps it, dynamic usually
+  cycles.
 - **The table** gives each contract's battery at the start and end of the day, the kWh bought
   and sold, and the cost of the day: what is bought minus what is sold, plus battery wear.
   A plan that ends the day with a fuller battery has paid for energy the next day uses, so
@@ -835,7 +857,7 @@ variable contract against fixed on the same days only.
 | --- | --- | --- | --- |
 | Winter day when solar is below | `winter_solar_threshold_kwh` | 12 kWh | A day whose shade-corrected forecast is below this is a winter day. |
 | Winter strategy | `winter_mode` | full_day | `full_day`: on winter days fill the battery at night to carry the day when the night price pays for it, no battery export. `peaks_only`: never a night target, keep only enough for your usual peaks (see below). |
-| Winter: keep the battery at | `winter_hold_soc` | 0 % (off) | On winter days (the day's shade-corrected forecast below the threshold above), self-use stops at this level; at or below it the inverter is in peak shaving, so the house runs on the grid and the battery only covers what is above the import limit. The battery is then part-filled when the car arrives: the car may use it down to the minimum + peak buffer. Nothing charges it back from the grid for this level (solar and the plan's own charging fill it). Self-use comes back only 5 points above the level, and a switch waits at least 15 minutes after the last one, so the inverter does not flip back and forth. Whether a day is a winter day is decided once per day. Needs the inverter's peak-shaving switch; without it the setting is ignored. Only above the minimum + peak buffer. |
+| Winter: keep the battery at | `winter_hold_soc` | 0 % (off) | On winter days (the day's shade-corrected forecast below the threshold above), self-use stops at this level; at or below it the inverter is in peak shaving, so the house runs on the grid and the battery only covers what is above the import limit. The battery is then part-filled when the car arrives: the car may use it down to the minimum + peak buffer. Nothing charges it back from the grid for this level (solar and the plan's own charging fill it). The level is kept only on days when cycling the battery does not pay: when charging at the day's cheapest hours and using the battery in its dearest hours pays more, as it usually does on a dynamic contract, the plan does that and the level sets nothing that day (see *The peak buffer and the winter level*). Self-use comes back only 5 points above the level, and a switch waits at least 15 minutes after the last one, so the inverter does not flip back and forth. Whether a day is a winter day is decided once per day. Needs the inverter's peak-shaving switch; without it the setting is ignored. Only above the minimum + peak buffer. |
 | Night target safety margin | `safety_margin_pct` | 30 % | SOC points added to what the day needs, for `full_day`. Raise it if the battery runs empty before night on cloudy days. |
 
 ### Inverter and alerts
@@ -954,7 +976,9 @@ followed again. Without the peak-shaving switch nothing changes: the car is only
 - **The winter level is for the car.** With *Winter: keep the battery at*
   (`winter_hold_soc`), the house stops using the battery at that level on winter days, so
   the car finds it part-filled; the car may use it down to the minimum + peak buffer. The
-  Plan tab then also says how much of the car the battery covers from the winter level.
+  Plan tab then also says how much of the car the battery covers from the winter level. On a
+  day when cycling the battery pays more (usually a dynamic contract), the level is not kept and
+  that line is not shown.
 - **What you see.** Two events, "Car charging detected" and "Car charging ended" with the
   kWh. The sensor `sensor.battery_pilot_car_power`, and a line in the plan card.
 

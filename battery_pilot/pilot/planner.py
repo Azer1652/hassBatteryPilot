@@ -34,6 +34,11 @@ battery does not export (except in extreme slots, below). Under a dynamic
 contract the plan also charges in cheap hours and exports in expensive ones
 when the spread pays.
 
+The winter level (`winter_hold_soc`) stops self-use at a SOC on winter days, so the battery fills
+slowly under peak shaving (e.g. for the car). It is kept only on a day when cycling the battery does
+not pay (`cycling_pays`); on a day when it does, the slots carry no level and the plan charges and
+discharges as far as that pays (`Plan.winter_cycling`).
+
 Two rules give way when the money clearly outweighs them:
 
 * the import limit: a second plan may charge above it when what it earns beats
@@ -140,6 +145,8 @@ class Plan:
     winter: bool = False
     allow_export: bool = True
     boost: dict | None = None        # charging above the import limit: {limit_kw, from, to, peak_cost_eur, gain_eur}
+    winter_cycling: list[str] = field(default_factory=list)   # winter days (local ISO dates) on which cycling
+    #                                 the battery pays, so the winter level is not kept (see cycling_pays)
 
     @property
     def now(self) -> Step | None:
@@ -154,7 +161,7 @@ class Plan:
     def to_json(self) -> dict:
         return {"created": self.created.isoformat(), "contract": self.contract, "winter": self.winter,
                 "allow_export": self.allow_export, "targets": self.targets, "boost": self.boost,
-                "steps": [s.to_json() for s in self.steps],
+                "winter_cycling": self.winter_cycling, "steps": [s.to_json() for s in self.steps],
                 "cost_eur": round(sum(s.cost_c for s in self.steps) / 100, 2)}
 
 
@@ -520,6 +527,31 @@ def night_charge_pays(b: Battery, slots: list[Slot], ws: datetime, we: datetime,
     return min(night) / b.eta_c < statistics.fmean(day) * b.eta_d - b.wear_c_kwh
 
 
+def cycling_pays(b: Battery, buys: list[float], loads: list[float], hold: float) -> bool:
+    """Does cycling the battery pay more on this winter day than keeping the winter level `hold`?
+
+    `buys` and `loads` are the buy price (c/kWh) and the usual consumption (kWh) of each slot of the day
+    the level applies to. A kWh bought at the cheapest of them, after the charge loss, is compared with
+    the kWh it replaces later, after the discharge loss and the wear. Later: the dearest slots that the
+    battery's energy between the peak buffer and the level would cover at the usual consumption. Prices
+    and consumption only, not the SOC: the answer stays the same at every replan of the day."""
+    if not buys:
+        return False
+    give = b.kwh(hold - b.self_floor) * b.eta_d       # what the battery gives the house below the level
+    covered = cost = 0.0
+    for buy, load in sorted(zip(buys, loads), key=lambda x: x[0], reverse=True):
+        take = min(max(load, 0.0), give - covered)
+        if take <= 0:
+            if covered >= give:
+                break
+            continue
+        covered += take
+        cost += take * buy
+    if covered <= 1e-9:
+        return False
+    return min(buys) / b.eta_c < cost / covered * b.eta_d - b.wear_c_kwh
+
+
 def stored_value_c_kwh(b: Battery, buys: list[float]) -> float:
     """What a kWh left in the battery is worth (c/kWh): the buy price it saves later (the median or the
     mean of these buy prices, whichever is lower), after the discharge loss and the wear. The plan's
@@ -541,7 +573,9 @@ def make_plan(now: datetime, tz: ZoneInfo, o: Options, tariff: Tariff, price_slo
     `peak_shave`: the inverter's peak-shaving switch was found, so the plan may use it.
     `solar_hold`: its feed-in priority switch was found, so solar charging can be put off.
     `winter_days`: which local dates are winter days for the winter level (`winter_hold`); dates
-    not in it are decided here and added, so a caller that keeps it fixes each date once."""
+    not in it are decided here and added, so a caller that keeps it fixes each date once. The level is
+    kept only on the days when cycling the battery does not pay (`cycling_pays`, on the whole day's
+    prices); the others are listed in `Plan.winter_cycling`."""
     b = Battery.from_options(o)
     end = now + timedelta(hours=horizon_h)
     minutes = 60
@@ -566,6 +600,7 @@ def make_plan(now: datetime, tz: ZoneInfo, o: Options, tariff: Tariff, price_slo
                         z.market, max(a.peak_kw, z.peak_kw))
         slots.pop(0)
     hold = winter_hold(o, b)
+    cycling: set[str] = set()
     if hold and peak_shave:
         days = {} if winter_days is None else winter_days
 
@@ -578,15 +613,38 @@ def make_plan(now: datetime, tz: ZoneInfo, o: Options, tariff: Tariff, price_slo
             return days[d]
 
         wraps = o.night_start_time > o.night_end_time
-        for i, sl in enumerate(slots):
-            local = (sl.start + timedelta(hours=sl.hours / 2)).astimezone(tz)
+
+        def held(local: datetime) -> bool:
             d = local.date()
             if not winter(d):
-                continue
+                return False
             # From the night start of a dull day before a day with enough sun, the level is let go:
             # tomorrow's sun refills the battery, so what is kept would only push solar to the grid.
             # (A window inside one day, 01:00-06:00, starts on the sunny day itself: nothing to let go.)
-            if wraps and local.time() >= o.night_start_time and winter(d + timedelta(days=1)) is False:
+            return not (wraps and local.time() >= o.night_start_time and winter(d + timedelta(days=1)) is False)
+
+        pays: dict[date, bool] = {}
+
+        def day_pays(d: date) -> bool:
+            # The whole day, hours already past included, so a replan later in the day decides the same.
+            if d not in pays:
+                start = datetime.combine(d, time(0), tz).astimezone(timezone.utc)
+                stop = datetime.combine(d + timedelta(days=1), time(0), tz).astimezone(timezone.utc)
+                buys, loads = [], []
+                for t0, t1 in slot_grid(start, stop, tz, minutes):
+                    mid = t0 + (t1 - t0) / 2
+                    if held(mid.astimezone(tz)):
+                        buys.append(tariff.buy(mid.astimezone(tz), market_at(price_slots, mid)[0]))
+                        loads.append(load_kwh(t0, t1))
+                pays[d] = cycling_pays(b, buys, loads, hold)
+            return pays[d]
+
+        for i, sl in enumerate(slots):
+            local = (sl.start + timedelta(hours=sl.hours / 2)).astimezone(tz)
+            if not held(local):
+                continue
+            if day_pays(local.date()):
+                cycling.add(local.date().isoformat())
                 continue
             slots[i] = replace(sl, hold=hold)
 
@@ -642,7 +700,7 @@ def make_plan(now: datetime, tz: ZoneInfo, o: Options, tariff: Tariff, price_slo
     if o.capacity_tariff_eur_kw_year > 0 and steps:
         steps, boost = _boost(b, o, slots, soc, targets, allow_export, curtail_negative, terminal, extreme,
                               steps, now, tz, month_peak_kw, current_action, peak_shave, solar_hold)
-    return Plan(steps, now, tariff.kind, target_info, winter, allow_export, boost)
+    return Plan(steps, now, tariff.kind, target_info, winter, allow_export, boost, sorted(cycling))
 
 
 def sticky_action(prev: Plan | None, t: datetime, soc: float, reserve: float) -> str | None:
@@ -794,4 +852,4 @@ def in_night_window(t_local: datetime, o: Options) -> bool:
 
 __all__ = ["Slot", "Step", "Plan", "optimize", "make_plan", "stored_value_c_kwh", "night_target", "night_windows",
            "slot_grid", "market_at", "is_night", "in_night_window", "extreme_slots", "sticky_action",
-           "step_to_follow", "night_charge_pays"]
+           "step_to_follow", "night_charge_pays", "cycling_pays"]

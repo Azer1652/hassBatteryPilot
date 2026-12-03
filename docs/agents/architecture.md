@@ -196,6 +196,17 @@ shaving at the level, back to self-use only `WINTER_BAND` (5) above it, and not 
 model the band or the dwell (at most 5 points). Nothing charges back to the level from the grid. The
 car comes first in `decide` and uses the level down to `car_floor`.
 
+The level is kept only on a day when cycling the battery does not pay (`planner.cycling_pays`, asked in
+`make_plan` once per local day). The test runs over the whole day's slots that would carry the level,
+past hours included, so a replan later in the day gets the same answer. It compares the cheapest buy
+price over `eta_c` with the load-weighted mean buy of the dearest slots that the energy between
+`self_floor` and the level covers at the usual load, times `eta_d`, minus wear. On a day when cycling
+pays, its slots get no `hold` and the date goes into `Plan.winter_cycling` (in `to_json`; the page
+says which it is). Nothing else changes: the optimizer charges and discharges as it does without a
+level, and `simulate.step`, `controller.decide`, `replay_day` and `dayplan` follow the steps. There is
+no contract-kind switch. With the default fixed rates it never pays, and on a dynamic winter day it
+usually does.
+
 ## The car (`car.py`) and the fill switch
 
 `car.py`: `CarState` (charging, power_kw, and `soc`/`plugged`/`target_soc`, None for now) from a source

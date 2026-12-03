@@ -99,6 +99,7 @@ def day_plan(inp: Inputs, kind: str, day: date, soc: float) -> dict:
     if not steps:
         return {"error": "no plan"}
     out = plan.to_json()
+    out["winter_cycling"] = [d for d in plan.winter_cycling if d == day.isoformat()]   # (this day only)
     out["steps"] = []
     for s in steps:
         d = s.to_json()

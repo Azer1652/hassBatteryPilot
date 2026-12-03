@@ -62,6 +62,20 @@ def test_dynamic_charges_at_negative_prices_and_fixed_does_not():
     assert dyn["plan"]["contract"] == "dynamic" and fixed["plan"]["contract"] == "fixed"
 
 
+def test_the_winter_level_is_kept_on_fixed_and_dynamic_cycles_where_that_pays():
+    day = date(2026, 3, 10)
+    dull = {**forecast(day, 2), **forecast(day + timedelta(days=1), 2)}
+    inp = inputs(utc(2026, 3, 10, 14, 0), prices(day, 3), dull, o=Options(winter_hold_soc=80), peak_shave=True)
+    fixed = DP.day_plan(inp, "fixed", day, 60)["plan"]
+    dyn = DP.day_plan(inp, "dynamic", day, 60)["plan"]
+    assert all(s["hold"] == 80 for s in fixed["steps"]) and fixed["winter_cycling"] == []
+    assert all(s["hold"] == 0 for s in dyn["steps"]) and day.isoformat() in dyn["winter_cycling"]
+    kept = min(s["soc_end"] for s in fixed["steps"])
+    assert kept >= 59                                     # below the level from the start: kept, the house on the grid
+    assert {local_hour(s) for s in dyn["steps"] if s["action"] == "charge"} <= {2, 3, 4}
+    assert min(s["soc_end"] for s in dyn["steps"]) < kept  # dynamic uses the battery below it
+
+
 def test_the_day_is_covered_from_midnight_and_starts_at_the_chosen_level():
     day = date(2026, 3, 10)
     inp = inputs(utc(2026, 3, 10, 14, 0), prices(day, 2), forecast(day, 6))

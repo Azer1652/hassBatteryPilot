@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.26.0
+
+The winter level (*Winter: keep the battery at*) is kept only on days when cycling the battery does
+not pay.
+
+- **On every contract, the plan now prefers whatever pays more.** Keeping the level means the house
+  runs on the grid while the battery waits. On a day when charging at the cheapest hours and using the
+  battery in the dearest ones pays more, the plan does that instead: it charges as far as that pays
+  (below, up to or above the level) and uses the battery for the house, also below the level.
+- **Decided per day from that day's prices.** A kWh bought at the day's cheapest price, after the
+  charge loss, is compared with the kWh it replaces in the day's dearest hours, after the discharge
+  loss and the battery wear. With the default fixed day and night rates cycling never pays, so a fixed
+  contract keeps the level as before. On a dynamic contract it usually pays on a winter day. A fixed
+  contract with a much cheaper night rate cycles too.
+- The *Plan* tab says which it is. On *Plan per contract*, the note under each chart says whether that
+  contract keeps the level or cycles the battery.
+- The nightly *Fixed or dynamic* replay plans the same way, so with a winter level set, the dynamic
+  contract's cost on winter days goes down.
+
 ## 2.25.0
 
 A new tab, **Plan per contract**: how Battery Pilot would plan a day on each contract, so on a fixed
