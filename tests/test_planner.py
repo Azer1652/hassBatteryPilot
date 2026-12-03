@@ -9,7 +9,7 @@ import pytest
 from fake_ha import RATES_EARLY_2026
 
 from pilot.config import Options
-from pilot.planner import Slot, Step, make_plan, night_target, night_windows, optimize, slot_grid
+from pilot.planner import Slot, Step, make_plan, night_target, night_windows, optimize, resale_slots, slot_grid
 from pilot.prices import PriceSlot
 from pilot.simulate import Battery, step
 from pilot.simulate import step as sim_step
@@ -585,12 +585,48 @@ def test_without_a_capacity_tariff_the_import_limit_is_never_crossed():
 
 
 def test_winter_exports_only_when_buying_back_later_costs_less():
-    """300 EUR/MWh in the evening is not enough on a dull day: the house would buy it back at
-    least as dear. An extreme price is."""
-    _, plan = _spike_plan(lambda t: 300 if 18 <= t.hour < 22 else 150 if 6 <= t.hour < 9 else 95, soc=90)
-    assert plan.winter and all(s.action != "discharge" for s in plan.steps)
+    """On a dull day the battery is sold only where that pays even after buying the energy back at the
+    cheapest later price in the plan. Against 95 EUR/MWh at night, 250 in the evening does not pay
+    (sold at 23.7 c, 20.5 c after the losses and wear, bought back at 23.2 c); 300 does, down to the
+    reserve. An extreme price also goes below the reserve."""
+    def evening(peak):
+        return lambda t: peak if 18 <= t.hour < 22 else 150 if 6 <= t.hour < 9 else 95
+    _, plan = _spike_plan(evening(250), soc=90)
+    assert plan.winter and not plan.allow_export and all(s.action != "discharge" for s in plan.steps)
+    o, plan = _spike_plan(evening(300), soc=90)
+    sold = [s for s in plan.steps if s.action == "discharge"]
+    assert plan.winter and sold and all(18 <= s.start.astimezone(BXL).hour < 22 for s in sold)
+    assert min(s.soc_end for s in sold) >= o.battery_reserve_soc and all(s.reserve is None for s in sold)
     _, plan = _spike_plan(lambda t: 4000 if (t.day == 14 and t.hour == 19) else 95, soc=90)
     assert plan.winter and _hour(plan, 19).action == "discharge"
+
+
+def test_winter_sells_nothing_without_a_cheaper_hour_later_in_the_plan():
+    """The evening is dear, but so is everything after it: nothing would buy the energy back cheaper."""
+    _, plan = _spike_plan(lambda t: 300 if (t.day > 14 or t.hour >= 18) else 95, soc=90)
+    assert plan.winter and all(s.action != "discharge" for s in plan.steps)
+
+
+def test_resale_slots():
+    slots = hourly([30, 30, 20, 40], [5, 40, 5, 5])
+    assert resale_slots(B, slots) == {1}                 # 40 c sold beats 20 c bought back later
+    assert resale_slots(B, hourly([30, 50, 50], [5, 45, 5])) == frozenset()     # bought back at 50 c: no
+    assert resale_slots(B, hourly([20, 30], [5, 40])) == frozenset()            # the cheap hour is before it
+
+
+# A real winter day on a dynamic contract (buy prices in c/kWh, read off a chart).
+WINTER_DAY_BUY = {0: 37, 1: 37, 2: 37, 3: 33, 4: 33, 5: 33, 6: 37, 7: 50, 8: 75, 9: 70, 10: 62, 11: 58, 12: 55,
+                  13: 57, 14: 62, 15: 72, 16: 80, 17: 95, 18: 106, 19: 100, 20: 75, 21: 52, 22: 50, 23: 47}
+
+
+def test_a_dynamic_winter_day_sells_at_the_evening_peak():
+    market = {h: ((c - 11.33) / 1.06 - 0.408) / 0.102 for h, c in WINTER_DAY_BUY.items()}
+    o, plan = _spike_plan(lambda t: market[t.hour], soc=82, at=0, peak_buffer_pct=30)
+    sold = [s for s in plan.steps if s.action == "discharge" and s.start.astimezone(BXL).day == 14]
+    assert plan.winter and not plan.allow_export
+    assert sold and {s.start.astimezone(BXL).hour for s in sold} <= {16, 17, 18, 19, 20}
+    assert min(s.soc_end for s in sold) >= o.battery_reserve_soc
+    assert sum(s.export_kwh for s in sold) > 3
 
 
 # ---------------------------------------------------------------- not switching back and forth

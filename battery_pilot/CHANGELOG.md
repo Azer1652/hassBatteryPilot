@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.27.0
+
+On a winter day the battery can now sell high and buy back low.
+
+- **Selling on winter days when buying back pays.** Under the winter strategy *full day* (the
+  default), the battery did not export on a winter day unless selling beat buying the energy back
+  at the dearest later price. The evening peak on a dynamic contract almost never passed that. It
+  now sells wherever selling pays even after buying the energy back at the cheapest later price in
+  the plan, after the losses and the wear: on a dynamic contract, usually the evening peak against
+  the next cheap night. It sells down to the battery reserve, as on other days, and only when such
+  a cheaper hour is in the plan.
+- Example, a dynamic winter day with 106 c at 18:00 and 33 c at night: the battery used to stay
+  idle at the peak. It now sells about 7.5 kWh between 17:00 and 19:00 and charges again later.
+  The day's cost drops from about €6.11 to €4.35.
+- On a fixed contract nothing changes: its sell price never beats buying back.
+- The nightly *Fixed or dynamic* replay and the *Plan per contract* tab plan the same way, so the
+  dynamic contract's cost on winter days goes down there too.
+
 ## 2.26.0
 
 The winter level (*Winter: keep the battery at*) is kept only on days when cycling the battery does

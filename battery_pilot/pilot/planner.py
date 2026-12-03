@@ -47,7 +47,10 @@ Two rules give way when the money clearly outweighs them:
   average);
 * the winter no-export rule and the battery reserve: in "extreme" slots, where
   selling pays even if the energy must be bought back at the dearest later
-  price, the battery may be sold down to its minimum.
+  price, the battery may be sold down to its minimum;
+* the winter no-export rule alone: in "resale" slots, where selling pays after
+  buying the energy back at the cheapest later price in the plan, the battery
+  may be sold down to its reserve.
 """
 from __future__ import annotations
 
@@ -247,15 +250,16 @@ def optimize(b: Battery, slots: list[Slot], soc0: float, targets: dict[int, floa
              allow_export: bool = True, curtail_negative: bool = False,
              terminal_c_kwh: float = 0.0, extreme: frozenset[int] = frozenset(),
              first_action: str | None = None, peak_shave: bool = False,
-             solar_hold: bool = False, charge_limit_kw: float | None = None) -> list[Step]:
+             solar_hold: bool = False, charge_limit_kw: float | None = None,
+             resale: frozenset[int] = frozenset()) -> list[Step]:
     """Cheapest sequence of actions. `targets[i]` = minimum SOC at the end of slot i.
 
     `charge_limit_kw`: a boost, charging (and its import) up to this level instead of the import
     limit. Peak shaving and self-use stay at the import limit, as the inverter and the replay do.
 
     In the `extreme` slots the battery may be exported even when `allow_export` is False,
-    and down to its minimum instead of the reserve. `first_action`: what is being done now;
-    doing something else in the first slot costs SWITCH_COST_C. `peak_shave`: the inverter
+    and down to its minimum instead of the reserve; in the `resale` slots too, down to the reserve.
+    `first_action`: what is being done now; doing something else in the first slot costs SWITCH_COST_C. `peak_shave`: the inverter
     has a peak-shaving switch, so a slot can also leave the house on the grid. `solar_hold`: it has
     a feed-in priority switch, so a slot with solar surplus can also export it all and keep the
     battery's room for later (a negative sell price, or more surplus than may be exported)."""
@@ -374,7 +378,8 @@ def optimize(b: Battery, slots: list[Slot], soc0: float, targets: dict[int, floa
             own = (self_cost[x] + risk + sw_self, s + below, part)
             held = None if y is None else (shave_cost[y] + risk + sw_shave, s + fl, pt)
             charges = range(max(ds, 0) + cmin, hi + 1)
-            exports = range(max(lo, floor - s), min(ds, 0)) if allow_export or t in extreme else range(0)
+            exports = range(max(lo, floor - s), min(ds, 0)) if allow_export or t in extreme or t in resale \
+                else range(0)
             extra = (act + risk + sw_charge, act + risk + sw_dis, cap_kwh)
             pays = holding     # holding solar leaves less in the battery: no second valuation needed
             if low is not None:
@@ -694,12 +699,14 @@ def make_plan(now: datetime, tz: ZoneInfo, o: Options, tariff: Tariff, price_slo
     terminal = stored_value_c_kwh(b, [s.buy for s in slots])
     allow_export = not (winter and o.winter_mode == "full_day")
     extreme = extreme_slots(b, slots)
+    # No export on a winter day, except where selling pays even after buying the energy back later.
+    resale = frozenset() if allow_export else resale_slots(b, slots)
     steps = optimize(b, slots, soc, targets, allow_export, curtail_negative, terminal, extreme, current_action,
-                     peak_shave, solar_hold)
+                     peak_shave, solar_hold, resale=resale)
     boost = None
     if o.capacity_tariff_eur_kw_year > 0 and steps:
         steps, boost = _boost(b, o, slots, soc, targets, allow_export, curtail_negative, terminal, extreme,
-                              steps, now, tz, month_peak_kw, current_action, peak_shave, solar_hold)
+                              steps, now, tz, month_peak_kw, current_action, peak_shave, solar_hold, resale)
     return Plan(steps, now, tariff.kind, target_info, winter, allow_export, boost, sorted(cycling))
 
 
@@ -748,6 +755,20 @@ def step_to_follow(plan: Plan | None, t: datetime, b: Battery, mode: str) -> Ste
     return replace(nxt, start=step.start, hours=step.hours + nxt.hours, soc_start=step.soc_start)
 
 
+def resale_slots(b: Battery, slots: list[Slot]) -> frozenset[int]:
+    """Slots where selling a stored kWh pays even after buying it back at the cheapest later price in
+    the plan (after the losses and the wear). On a winter day, when the plan does not export, it may
+    still sell there, down to the reserve: on a dynamic contract the evening peak against the next
+    cheap night. Without a cheaper hour later in the plan, nothing is sold."""
+    out = set()
+    cheapest = None
+    for t in range(len(slots) - 1, -1, -1):
+        if cheapest is not None and slots[t].sell * b.eta_d - b.wear_c_kwh > cheapest / b.eta_c + EXTREME_MARGIN_C:
+            out.add(t)
+        cheapest = slots[t].buy if cheapest is None else min(cheapest, slots[t].buy)
+    return frozenset(out)
+
+
 def extreme_slots(b: Battery, slots: list[Slot]) -> frozenset[int]:
     """Slots where selling a stored kWh pays even if it has to be bought back at the dearest later price."""
     out = set()
@@ -787,7 +808,7 @@ def _boost(b: Battery, o: Options, slots: list[Slot], soc: float, targets: dict,
            curtail_negative: bool, terminal: float, extreme: frozenset[int], normal: list[Step],
            now: datetime, tz: ZoneInfo, month_peak_kw: float,
            current_action: str | None = None, peak_shave: bool = False,
-           solar_hold: bool = False) -> tuple[list[Step], dict | None]:
+           solar_hold: bool = False, resale: frozenset[int] = frozenset()) -> tuple[list[Step], dict | None]:
     """Try charging above the import limit; keep it only when it beats the normal plan after the capacity cost."""
     free_now = max(month_peak_kw, o.capacity_min_kw)
     free_later = o.capacity_min_kw
@@ -822,7 +843,8 @@ def _boost(b: Battery, o: Options, slots: list[Slot], soc: float, targets: dict,
         if bound - max(level - free_now, 0.0) * rate < BOOST_MIN_GAIN_C:
             continue
         steps = optimize(b, slots, soc, targets, allow_export, curtail_negative,
-                         terminal, extreme, current_action, peak_shave, solar_hold, charge_limit_kw=level)
+                         terminal, extreme, current_action, peak_shave, solar_hold, charge_limit_kw=level,
+                         resale=resale)
         cap = limit - CHARGE_HEADROOM_KW
         for st in steps:                # only the steps that charge above the normal limit follow the higher one
             if st.action == "charge" and st.import_kwh / st.hours > cap + 0.05:
@@ -852,4 +874,4 @@ def in_night_window(t_local: datetime, o: Options) -> bool:
 
 __all__ = ["Slot", "Step", "Plan", "optimize", "make_plan", "stored_value_c_kwh", "night_target", "night_windows",
            "slot_grid", "market_at", "is_night", "in_night_window", "extreme_slots", "sticky_action",
-           "step_to_follow", "night_charge_pays", "cycling_pays"]
+           "step_to_follow", "night_charge_pays", "cycling_pays", "resale_slots"]
