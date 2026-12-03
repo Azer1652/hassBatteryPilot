@@ -24,7 +24,6 @@ the amounts cover (the quarter-hours with a price, or the days replayed).
 from __future__ import annotations
 
 import calendar
-import statistics
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -32,7 +31,7 @@ from zoneinfo import ZoneInfo
 from .config import Options
 from .load import LoadProfile
 from .meter import QuarterRecord
-from .planner import make_plan, market_at, sticky_action
+from .planner import make_plan, market_at, sticky_action, stored_value_c_kwh
 from .prices import PriceSlot, price_at
 from .simulate import Battery
 from .simulate import step as sim_step
@@ -70,6 +69,7 @@ class Comparison:
     months: dict = field(default_factory=dict)            # "YYYY-MM" -> accumulators
     sim_soc: dict = field(default_factory=dict)           # contract -> simulated SOC carried over
     imported: dict = field(default_factory=dict)          # months imported from Battery Playbook
+    sim_day: dict = field(default_factory=dict)           # contract -> the day replayed last (sim_soc: its end)
 
     def month(self, key: str) -> dict:
         m = self.months.setdefault(key, _blank())
@@ -228,12 +228,13 @@ class Comparison:
             del self.months[k]
 
     def to_json(self):
-        return {"months": self.months, "sim_soc": self.sim_soc, "imported": self.imported}
+        return {"months": self.months, "sim_soc": self.sim_soc, "imported": self.imported, "sim_day": self.sim_day}
 
     @classmethod
     def from_json(cls, d):
         d = d or {}
-        return cls(dict(d.get("months", {})), dict(d.get("sim_soc", {})), dict(d.get("imported", {})))
+        return cls(dict(d.get("months", {})), dict(d.get("sim_soc", {})), dict(d.get("imported", {})),
+                   dict(d.get("sim_day", {})))
 
 
 # ---------------------------------------------------------------- replay one day
@@ -323,7 +324,7 @@ def replay_day(records: list[QuarterRecord], kind: str, o: Options, tz: ZoneInfo
     # The battery ends the day fuller or emptier than it started; the next day's replay starts from
     # there. Value the difference as the planner values stored energy (planner.make_plan, `terminal`),
     # or a winter evening that fills the battery for tomorrow charges today for tomorrow's power.
-    value = max(min(statistics.median(buys), statistics.fmean(buys)) * b.eta_d - b.wear_c_kwh, 0.0)
+    value = stored_value_c_kwh(b, buys)
     out["stored_c"] = -b.kwh(soc - soc0) * value
     out["cost_c"] += out["stored_c"]
     return out

@@ -89,6 +89,11 @@ best battery strategy for each.
 
 ![Contract comparison](docs/screenshots/comparison.png)
 
+**Plan per contract.** The same day planned on each contract, from a battery level you set
+with a slider, with ◀ ▶ to step through the days.
+
+![Plan per contract](docs/screenshots/contracts.png)
+
 **Tree shade and capacity peaks.** Dark cells are hours the forecast overestimates, here
 low winter sun behind trees. On the right are the monthly peaks against the import limit.
 

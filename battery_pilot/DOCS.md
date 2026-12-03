@@ -9,8 +9,8 @@ sidebar.
 ![The Battery Pilot page: the 36-hour plan of a winter day, the battery kept for the evening peak by peak shaving](https://raw.githubusercontent.com/Azer1652/hassSolarBattery/main/docs/screenshots/plan.png)
 
 The page has tabs under the figures at the top: *Plan*, *Planned vs actual*, *Fixed or
-dynamic*, *Solar*, *Peaks*, *House*, *Log* (inverter commands and events) and *Settings*. It
-opens on the tab you used last.
+dynamic*, *Plan per contract*, *Solar*, *Peaks*, *House*, *Log* (inverter commands and events)
+and *Settings*. It opens on the tab you used last.
 
 The *House* tab shows the household peaks Battery Pilot has learned: for each weekday and
 hour, the highest quarter-hour your house typically reaches (cooking, kettle, dishwasher),
@@ -350,6 +350,42 @@ monthly peaks. Tap or hover over a cell or a bar for its value; a week with noth
 yet shows what it takes from the weeks around it:
 
 ![Learned shade and monthly peaks (demo data)](https://raw.githubusercontent.com/Azer1652/hassSolarBattery/main/docs/screenshots/shade-peaks.png)
+
+## Plan per contract
+
+How would the battery be used on the other contract? The *Plan per contract* tab shows, for a
+day, the plan Battery Pilot would make at midnight on each contract: fixed and dynamic, and
+variable when it is filled in. Each plan uses the solar forecast after shade, your usual
+consumption and that contract's prices. It changes nothing: only the plan for your own
+contract (the *Plan* tab) steers the battery.
+
+- **The battery at 00:00** depends on the day before, and so on the contract. Each contract has
+  a slider for it. Unless you move it, a slider starts at:
+  - today and past days: the level measured at midnight;
+  - today, for the contracts you are not on: where the nightly replay (see *The comparison*)
+    left that contract's simulated battery at midnight. That is the battery you would have
+    had on that contract, so the plans start from different levels;
+  - later days: where that contract's plan for the day before ends. For your own contract
+    tomorrow it is the *Plan* tab's level at midnight.
+
+  *Default* puts a slider back. A level you set stays with that day until you change day.
+- **Days:** step through them with ◀ ▶. You can go back to yesterday and the day before:
+  Battery Pilot keeps three days of prices, measurements and forecasts. Forward, you can go as
+  far as your solar forecast reaches. Forecast.Solar's free forecast covers today and tomorrow;
+  Solcast covers more days.
+- **The charts** are the same as on the *Plan* tab: the bars are the buy price, on one scale for
+  every contract and coloured by what the inverter would do; the line is the battery level.
+  A negative price is a bar below zero. Pale bars are hours whose dynamic price is not
+  published yet (tomorrow's prices come out around 13:00): the plan then uses the price of the
+  same hour a day earlier, as the live plan does.
+- **The table** gives each contract's battery at the start and end of the day, the kWh bought
+  and sold, and the cost of the day: what is bought minus what is sold, plus battery wear.
+  A plan that ends the day with a fuller battery has paid for energy the next day uses, so
+  the last column takes that change into account, valued as the planner values stored energy
+  (as the nightly replay does). Contract fees and the capacity tariff are on the *Fixed or
+  dynamic* tab.
+
+![Plan per contract: the same day planned on the fixed and the dynamic contract (demo data)](https://raw.githubusercontent.com/Azer1652/hassSolarBattery/main/docs/screenshots/contracts.png)
 
 ## Planned vs actual
 

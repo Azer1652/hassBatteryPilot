@@ -11,6 +11,7 @@ from time import monotonic
 from zoneinfo import ZoneInfo
 
 from . import car as C
+from . import dayplan as DP
 from . import history as H
 from . import marstek as M
 from . import prices as P
@@ -1462,6 +1463,7 @@ class App:
             if both:
                 self.comparison.add_replay(key, kind, res, results["fixed"] if kind == "variable" else None)
             self.comparison.sim_soc[kind] = res["soc_end"]
+            self.comparison.sim_day[kind] = day.isoformat()
         if both:
             self.comparison.month(key)["replay_days"] += 1
             f, d = results["fixed"]["cost_c"] / 100, results["dynamic"]["cost_c"] / 100
@@ -1685,6 +1687,51 @@ class App:
             unknown = next((dd.isoformat() for dd in dates if dd not in self.winter_days), None)
         d["winter_unknown_from"] = unknown
         return d
+
+    # ---------------------------------------------------------------- plan per contract (display only)
+    def day_plan_inputs(self) -> DP.Inputs:
+        """What `dayplan` needs, copied here on the main loop: the plans themselves run in a thread."""
+        now = self.clock()
+        today = now.astimezone(self.tz).date()
+        o = self.o
+        forecast = {**self._archive_hours(), **self.pv.hourly}
+        days = DP.offered_days(now, self.tz, forecast, RECORD_DAYS)
+        bounds = {d: H.day_bounds(d, self.tz) for d in days}
+        measured = {}
+        for d in days:
+            start = bounds[d][0]
+            if d <= today:
+                soc = next((r.soc for r in self.records
+                            if start <= r.start < start + timedelta(hours=1) and r.soc is not None), None)
+                if soc is not None:
+                    measured[d] = soc
+        live = {}
+        if self.plan and self.plan.contract == o.contract:
+            for d in days:
+                st = self.plan.step_at(bounds[d][0]) if d > today else None
+                if st is not None:
+                    part = (bounds[d][0] - st.start).total_seconds() / 3600 / st.hours
+                    live[d] = st.soc_start + (st.soc_end - st.soc_start) * part
+        yesterday = (today - timedelta(days=1)).isoformat()
+        replay = {k: v for k, v in self.comparison.sim_soc.items()
+                  if v is not None and self.comparison.sim_day.get(k) == yesterday}
+        return DP.Inputs(
+            o=o, tz=self.tz, now=now, days=days, price_slots=list(self.price_slots), forecast=forecast,
+            shade=self.shade, load=self.load, winter_days=dict(self.winter_days),
+            peak_shave=self.can_peak_shave, solar_hold=self.can_solar_hold,
+            curtail_negative=self.blocks_negative_export, month_peak_kw=self.peaks.month_peak(now, self.tz),
+            market_avg={d: self.market_avg_month(bounds[d][0]) for d in days},
+            var_index={d: self.variable_index(bounds[d][0]) for d in days},
+            measured_soc=measured, live_midnight=live, replay_soc=replay,
+            live_soc=self.readings.soc if self.readings else None,
+            buffer_soc=(o.battery_min_soc + o.peak_buffer_pct
+                        if o.peak_buffer_pct > 0 and self.can_peak_shave else None))
+
+    async def contract_plans(self, day: date | None, socs: dict[str, float]) -> dict | None:
+        """The page's *Plan per contract* for a day (None: today), from the default start levels or the
+        ones in `socs` (contract -> SOC at 00:00). None when that day cannot be shown."""
+        inputs = self.day_plan_inputs()
+        return await asyncio.get_running_loop().run_in_executor(None, DP.contract_days, inputs, day, socs)
 
     # ---------------------------------------------------------------- planned vs actual
     def history_day(self, day: date) -> dict | None:

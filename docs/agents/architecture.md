@@ -37,6 +37,7 @@ replay runs in a thread; from the main loop `nightly(wait=False)` leaves it runn
 | `car.py` | car charging detection (`CarState`, sources) |
 | `efficiency.py` | measured round-trip efficiency (display only) |
 | `trading.py` | best trade margins of the next 24 h (display only) |
+| `dayplan.py` | *Plan per contract*: a day's plan on each contract from a chosen start level (display only) |
 | `history.py` | planned vs actual per day |
 | `helpers.py` | the three `input_boolean` helpers |
 | `settings.py` | export and import of the options |
@@ -282,6 +283,23 @@ the plan keeps using `round_trip_efficiency_pct`.
 `trading.margins()`: display only (`status["trading"]`, the `#tradenote` line in the plan card): the
 best buy-then-sell pair and the best buy-to-avoid-buying pair of the next 24 h per contract, per kWh
 bought, with the same efficiencies and wear as the planner. Computed in `App.replan`.
+
+## Plan per contract (`dayplan.py`, display only)
+
+`GET /api/contract_plans?day=&fixed=&dynamic=&variable=` → `App.contract_plans`: `day_plan_inputs()`
+copies what is needed on the main loop (`dayplan.Inputs`: prices, forecast archive + current forecast,
+a copy of `winter_days`, the measured SOC at 00:00, the live plan's level at each later midnight, the
+replayed batteries) and `dayplan.contract_days` runs in the executor. Each plan is `make_plan` at the
+day's local midnight with `tariff(kind)`, the raw forecast after shade (no `observe`: no nowcast),
+the load profile without the car, `current_action=None`, labelled with `expected_modes` from
+self-use, cut to the day. Default start level: measured for today and past days; today, for the
+contracts you are not on, `comparison.sim_soc` when `comparison.sim_day` says it is yesterday's
+replay (set in `_apply_replay`); later days, the end of that contract's plan for the day before (own
+contract: the live plan's level at midnight). Days: past days whose midnight is inside `RECORD_DAYS`
+and that have a forecast, today, later days while the forecast reaches their late morning. Dynamic
+steps carry `est` where `market_at` had no published price. Totals value the change in stored energy
+with `planner.stored_value_c_kwh`, the helper `make_plan` (terminal) and `replay_day` use too.
+Nothing reaches the controller, so there is nothing for the simulator to agree with.
 
 ## The page and the settings file (`static/index.html`, `web.py`, `settings.py`)
 

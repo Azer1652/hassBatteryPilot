@@ -520,6 +520,14 @@ def night_charge_pays(b: Battery, slots: list[Slot], ws: datetime, we: datetime,
     return min(night) / b.eta_c < statistics.fmean(day) * b.eta_d - b.wear_c_kwh
 
 
+def stored_value_c_kwh(b: Battery, buys: list[float]) -> float:
+    """What a kWh left in the battery is worth (c/kWh): the buy price it saves later (the median or the
+    mean of these buy prices, whichever is lower), after the discharge loss and the wear. The plan's
+    terminal value, and how the replay and the day plans value a change in stored energy."""
+    buys = buys or [0.0]
+    return max(min(statistics.median(buys), statistics.fmean(buys)) * b.eta_d - b.wear_c_kwh, 0.0)
+
+
 def make_plan(now: datetime, tz: ZoneInfo, o: Options, tariff: Tariff, price_slots: list[PriceSlot],
               load_kwh: LoadFn, pv_kwh: PvFn, soc: float, market_avg: float | None = None,
               curtail_negative: bool = False, horizon_h: int = 36,
@@ -625,8 +633,7 @@ def make_plan(now: datetime, tz: ZoneInfo, o: Options, tariff: Tariff, price_slo
         if info["applied"]:
             targets[idx] = soc_needed
 
-    buys = [s.buy for s in slots] or [0.0]
-    terminal = max(min(statistics.median(buys), statistics.fmean(buys)) * b.eta_d - b.wear_c_kwh, 0.0)
+    terminal = stored_value_c_kwh(b, [s.buy for s in slots])
     allow_export = not (winter and o.winter_mode == "full_day")
     extreme = extreme_slots(b, slots)
     steps = optimize(b, slots, soc, targets, allow_export, curtail_negative, terminal, extreme, current_action,
@@ -785,6 +792,6 @@ def in_night_window(t_local: datetime, o: Options) -> bool:
     return in_window(t_local.time(), o.night_start_time, o.night_end_time)
 
 
-__all__ = ["Slot", "Step", "Plan", "optimize", "make_plan", "night_target", "night_windows",
+__all__ = ["Slot", "Step", "Plan", "optimize", "make_plan", "stored_value_c_kwh", "night_target", "night_windows",
            "slot_grid", "market_at", "is_night", "in_night_window", "extreme_slots", "sticky_action",
            "step_to_follow", "night_charge_pays"]

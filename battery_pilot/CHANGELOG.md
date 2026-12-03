@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.25.0
+
+A new tab, **Plan per contract**: how Battery Pilot would plan a day on each contract, so on a fixed
+contract you can see what the battery would do on a dynamic one (and on a variable one when it is
+filled in).
+
+- **One plan per contract**, side by side, made as Battery Pilot would make it at midnight: the same
+  solar forecast after shade and the same usual consumption, each contract with its own prices. The
+  bars use one price scale for every contract. A table gives the battery at the start and end of the
+  day, the kWh bought and sold, and the cost of the day, also with the change in the battery taken
+  into account.
+- **The battery at 00:00 is a slider per contract.** It depends on the day before, so the contracts
+  start differently. By default: the level measured at midnight; today, on the contracts you are not
+  on, where the nightly replay left that contract's simulated battery; later days, where the plan for
+  the day before ends.
+- **◀ ▶ through the days:** yesterday and the day before, today, and every later day your solar
+  forecast reaches. Hours whose dynamic price is not published yet are pale: the plan uses the same
+  hour a day earlier.
+- The tab only shows plans: the battery keeps following the plan of your own contract.
+- On the *Plan* tab, a negative buy price is now drawn as a bar below zero instead of an empty slot.
+
 ## 2.24.1
 
 Sold kWh are now priced the way Eneco and Fluvius bill them. Checked against Eneco's November 2026

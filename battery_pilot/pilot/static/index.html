@@ -98,6 +98,14 @@
   .legend i.ring, .tip i.ring { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--soc);
          border-radius: 50%; vertical-align: middle; }
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 10px 0 6px; }
+  .cslide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 2px 0 4px; font-size: 14px; }
+  .cslide input[type="range"] { flex: 1 1 160px; max-width: 360px; margin: 0; accent-color: var(--soc); }
+  .cslide output { min-width: 42px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cslide button { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+                   border-radius: 8px; padding: 3px 10px; cursor: pointer; }
+  .cslide button:disabled { opacity: 0.4; cursor: default; }
+  #ctotals td:first-child { white-space: normal; }
+  #ctotals td.err { text-align: left; white-space: normal; }
   table.pick tbody tr { cursor: pointer; }
   table.pick tbody tr:hover, table.pick tbody tr:focus { background: var(--bg); outline: none; }
   table.pick tbody tr.sel { background: var(--bg); font-weight: 600; }
@@ -185,6 +193,41 @@
     <div id="cmpsum" class="kpis"></div>
     <div class="scroll"><table id="cmp"></table></div>
     <p class="muted" id="cmpnote"></p>
+  </div>
+
+  <div class="card" id="ccard" data-tab="contracts">
+    <div class="hhead">
+      <h2>Plan per contract</h2>
+      <div class="nav">
+        <button id="cprev" type="button" aria-label="Previous day">&#9664;</button>
+        <span id="cdate" aria-live="polite">–</span>
+        <button id="cnext" type="button" aria-label="Next day">&#9654;</button>
+      </div>
+    </div>
+    <p class="muted">How Battery Pilot would plan this day on each contract, from the battery level you set for
+      00:00. Only the plan for your own contract (the Plan tab) steers the battery: this tab changes nothing.</p>
+    <details><summary>How to read this</summary>
+      <p class="muted"><b>Each plan</b> is the one Battery Pilot would make at midnight on that contract. It uses the
+        solar forecast after shade, your usual consumption and the contract's prices, and it starts from the battery
+        level on its slider. The bars are the buy price, on one scale for every contract and coloured by what the
+        inverter would do. The line is the battery level. Pale bars are hours whose dynamic price is not published
+        yet: the plan then uses the price of the same hour a day earlier. Tap or hover over a chart for the details.</p>
+      <p class="muted"><b>The battery at 00:00</b> depends on the day before, and so on the contract. Unless you move a
+        slider, it is the level measured at midnight. Today, the other contracts start where the nightly replay
+        (the <i>Fixed or dynamic</i> tab) left their simulated battery. Later days start where that contract's plan for
+        the day before ends; your own contract tomorrow starts at the Plan tab's level at midnight. <i>Default</i> puts
+        a slider back.</p>
+      <p class="muted"><b>Cost of the day</b> is what is bought minus what is sold, plus battery wear, as the plan
+        counts it. A plan that ends the day with a fuller battery has paid for energy that tomorrow uses, so the last
+        column takes the change in the battery into account, valued as the planner values stored energy. Contract
+        fees and the capacity tariff are on the <i>Fixed or dynamic</i> tab.</p>
+      <p class="muted"><b>Days:</b> yesterday and the day before (Battery Pilot keeps three days of prices and
+        forecasts), today, and every later day the solar forecast reaches.</p>
+    </details>
+    <div class="legend" id="clegend"></div>
+    <div class="scroll"><table id="ctotals"></table></div>
+    <p class="muted" id="cnote"></p>
+    <div id="cplans"></div>
   </div>
 
   <div class="grid">
@@ -342,11 +385,14 @@ const MODE_NAMES = {charge: "grid charge", discharge: "discharge / export", self
                     peak_shave: "peak shaving", solar_hold: "solar hold"};
 const modeOf = (s) => s.mode || s.action;     // what the inverter does (controller.expected_modes), else the plan's action
 
-function planChart(el, plan, nowIso) {
+// opts (the Plan per contract tab): scale [min, max] c/kWh shared by several charts, key for the tooltip,
+// targets: false to leave the Plan tab's night-target legend alone, empty: text when there is no plan.
+function planChart(el, plan, nowIso, opts = {}) {
+  const ownLegend = opts.targets !== false;
   if (!plan || !plan.steps.length) {
-    el.innerHTML = '<p class="muted">No plan yet.</p>';
+    el.innerHTML = `<p class="muted">${esc(opts.empty || "No plan yet.")}</p>`;
     el.hideTip = null;
-    $("plantarget").hidden = true;
+    if (ownLegend) $("plantarget").hidden = true;
     return;
   }
   const steps = plan.steps, W = Math.max(el.clientWidth, 300), H = W < 600 ? 200 : 260;
@@ -355,17 +401,19 @@ function planChart(el, plan, nowIso) {
   const t0 = span[0][0], tEnd = span[span.length - 1][1];
   const x = (t) => left + (t - t0) / (tEnd - t0) * (W - left - right);
   const prices = steps.map((s) => s.buy);
-  const pmax = Math.max(1, ...prices), pmin = Math.min(0, ...prices);
+  const [pmin, pmax] = opts.scale || [Math.min(0, ...prices), Math.max(1, ...prices)];
   const yp = (p) => top + (pmax - p) / (pmax - pmin) * (H - top - bottom);
   const ys = (soc) => top + (100 - soc) / 100 * (H - top - bottom);
   const col = {charge: css("--charge"), discharge: css("--discharge"), self_use: css("--self"),
                peak_shave: css("--shave"), solar_hold: css("--hold")}, soc = css("--soc");
   let g = "";
   steps.forEach((s, i) => {
-    const [a, b] = span[i], y = yp(Math.max(s.buy, 0)), y0 = yp(0);
+    const [a, b] = span[i], y = yp(s.buy), y0 = yp(0);     // (a negative price: a bar below zero)
     g += `<rect x="${x(a)}" y="${Math.min(y, y0)}" width="${Math.max(x(b) - x(a) - 0.5, 0.5)}" height="${Math.abs(y0 - y) || 1}"
-           fill="${col[modeOf(s)]}" opacity="0.85"/>`;
+           fill="${col[modeOf(s)]}" opacity="${s.est ? 0.35 : 0.85}"/>`;
   });
+  const est = steps.findIndex((s) => s.est);
+  if (est >= 0) g += `<text x="${x(span[est][0]) + 3}" y="${top + 20}" class="pt">${est ? "prices estimated →" : "prices estimated"}</text>`;
   // The levels where the inverter switches to peak shaving: the winter level (on winter days) and the peak buffer.
   const guide = (soc, xa, xb, label) => `<line x1="${xa}" x2="${xb}" y1="${ys(soc)}" y2="${ys(soc)}" stroke="${css("--text")}"
       stroke-dasharray="6 4" stroke-width="1.5"/><text x="${xa + 4}" y="${ys(soc) - 5}" class="pt"
@@ -389,9 +437,10 @@ function planChart(el, plan, nowIso) {
       g += `<circle cx="${tx}" cy="${ys(t.soc)}" r="4" fill="none" stroke="${soc}" stroke-width="2"/>`;
     }
   }
-  $("plantarget").hidden = !marks.length;
+  if (ownLegend) $("plantarget").hidden = !marks.length;
   g += hourTicks(t0, tEnd, x, H - 8, W);
   g += `<text x="${left - 4}" y="${top + 4}" text-anchor="end">${fmt(pmax, 0)}c</text><text x="${left - 4}" y="${yp(0)}" text-anchor="end">0</text>`;
+  if (pmin < -1) g += `<text x="${left - 4}" y="${yp(pmin)}" text-anchor="end">${fmt(pmin, 0)}c</text>`;
   g += `<text x="${W - right + 4}" y="${ys(100) + 4}">100%</text><text x="${W - right + 4}" y="${ys(0)}">0%</text>`;
   const tn = nowIso ? new Date(nowIso).getTime() : null;
   if (tn !== null && tn >= t0 && tn <= tEnd)
@@ -403,7 +452,7 @@ function planChart(el, plan, nowIso) {
     <div class="tip" hidden></div>`;
   // The tooltip's value is a time (ms); it shows the step that contains it, and stays on that time across refreshes.
   const at = (t) => { const i = span.findIndex(([a, b]) => t >= a && t < b); return i < 0 && t === tEnd ? span.length - 1 : i; };
-  chartTip(el, {key: "plan", W, box: [left, W - right],
+  chartTip(el, {key: opts.key || "plan", W, box: [left, W - right],
     value: (f) => t0 + f * (tEnd - t0),
     norm: (t) => { const i = at(t); return i < 0 ? null : span[i][0]; },
     step: (t, d) => span[Math.max(0, Math.min(span.length - 1, Math.max(at(t), 0) + d))][0],
@@ -422,6 +471,7 @@ function planChart(el, plan, nowIso) {
           ": the energy is the same, the inverter mode follows its own rules</div>";
       }
       h += `<div>buy <b>${fmt(s.buy, 1)}</b> · sell <b>${fmt(s.sell, 1)}</b> c/kWh</div>`;
+      if (s.est) h += `<div class="n h">price not published yet: the same hour a day earlier</div>`;
       h += `<div><i style="border-color:${soc}"></i>battery <b>${fmt(s.soc_start, 0)} → ${fmt(s.soc_end, 0)} %</b></div>`;
       for (const m of marks) if (m.t >= a && m.t <= b) h += `<div><i class="ring"></i>night target <b>${m.soc} %</b> at ${hm(m.t)}</div>`;
       h += `<div class="h">expected, kWh</div>`;
@@ -1401,6 +1451,8 @@ async function refresh() {
       }
     }
     if (!failures) await loadHistory();
+    // The plans change with the prices and the forecast, read every 5 minutes.
+    if (!failures && !$("ccard").hidden && Date.now() - cp.at > 300000) await loadContracts();
   } finally {
     busy = false;
     timer = setTimeout(refresh, failures ? Math.min(30000, 2500 * 2 ** (failures - 1)) : 30000);
@@ -1408,11 +1460,128 @@ async function refresh() {
 }
 const _render = render;
 render = (s) => { last = s; _render(s); };
-window.addEventListener("resize", () => { if (last) _render(last); renderHistory(); });
+window.addEventListener("resize", () => { if (last) _render(last); renderHistory(); renderContracts(); });
+
+// ---------------------------------------------------------------- plan per contract
+// cp.day: the day shown (null: today, so the tab follows the date); cp.socs: the battery levels set with a
+// slider for that day (contract → %), dropped when the day changes; cp.seq: only the latest answer is shown.
+const cp = {day: null, doc: null, socs: {}, at: 0, seq: 0, kinds: "", drag: null};
+const KIND_NAMES = {fixed: "Fixed", dynamic: "Dynamic", variable: "Variable"};
+const FROM = {measured: "the level measured at 00:00", replay: "where the nightly replay left this contract's battery",
+              live: "the Plan tab's level at midnight", previous: "where this contract's plan for the day before ends",
+              now: "the battery now (no level measured at 00:00)", assumed: "no level known yet"};
+const eur2 = (v) => v === null || v === undefined ? "–" : `${v < 0 ? "−" : ""}€${Math.abs(v).toFixed(2)}`;
+
+async function loadContracts(day) {
+  if (day !== undefined && day !== cp.day) { cp.day = day; cp.socs = {}; }
+  const q = new URLSearchParams();
+  if (cp.day) q.set("day", cp.day);
+  for (const [k, v] of Object.entries(cp.socs)) q.set(k, v);
+  const seq = ++cp.seq;
+  try {
+    const doc = await getJSON("api/contract_plans" + (q.toString() ? "?" + q : ""), null);
+    if (seq !== cp.seq) return;
+    if (doc === null) {                    // that day is no longer offered (a new day began): back to today
+      if (cp.day) return loadContracts(null);
+      throw new Error("no plan for today");
+    }
+    cp.doc = doc;
+    cp.at = Date.now();
+    renderContracts();
+  } catch (e) {
+    if (seq === cp.seq) $("cnote").textContent = `The plans are not available: ${e.message || e}.`;
+  }
+}
+
+function goContracts(d) {
+  const doc = cp.doc;
+  if (!doc) return;
+  const i = doc.days.indexOf(doc.day), next = doc.days[i + d];
+  if (i >= 0 && next) loadContracts(next === doc.today ? null : next);
+}
+
+function contractBlock(k) {
+  return `<div data-kind="${k}">
+    <h3 id="ch-${k}">${KIND_NAMES[k] || esc(k)}</h3>
+    <div class="cslide"><label for="cs-${k}">Battery at 00:00</label>
+      <input type="range" id="cs-${k}" min="0" max="100" step="1" value="50">
+      <output id="co-${k}" for="cs-${k}">–</output>
+      <button type="button" id="cd-${k}">Default</button></div>
+    <p class="hint" id="cf-${k}"></p>
+    <div class="hchart" id="cplan-${k}"></div></div>`;
+}
+
+function buildContractBlocks(kinds) {
+  $("cplans").innerHTML = kinds.map(contractBlock).join("");
+  for (const k of kinds) {
+    const slider = $("cs-" + k);
+    slider.addEventListener("pointerdown", () => { cp.drag = k; });
+    slider.addEventListener("input", () => { $("co-" + k).textContent = slider.value + " %"; });
+    slider.addEventListener("change", () => {
+      cp.drag = null;
+      if (!cp.day && cp.doc) cp.day = cp.doc.day;      // a level set for today stays with today's date
+      cp.socs[k] = Number(slider.value);
+      loadContracts();
+    });
+    $("cd-" + k).addEventListener("click", () => { delete cp.socs[k]; loadContracts(); });
+  }
+}
+
+function renderContracts() {
+  const doc = cp.doc;
+  if (!doc || $("ccard").hidden) return;         // (charts take their width from the card: drawn when shown)
+  const i = doc.days.indexOf(doc.day);
+  $("cdate").textContent = dayName(doc.day) + (doc.day === doc.today ? " · today" : "");
+  $("cprev").disabled = i <= 0;
+  $("cnext").disabled = i < 0 || i >= doc.days.length - 1;
+  if (cp.kinds !== doc.kinds.join()) { cp.kinds = doc.kinds.join(); buildContractBlocks(doc.kinds); }
+  const plans = doc.kinds.map((k) => [k, doc.plans[k] || {error: "no plan"}]);
+  const buys = plans.flatMap(([, p]) => p.plan ? p.plan.steps.map((s) => s.buy) : []);
+  const scale = buys.length ? [Math.min(0, ...buys), Math.max(1, ...buys)] : null;
+  const own = (k) => k === doc.contract ? ' <span class="muted">· your contract</span>' : "";
+  const ownRow = (k) => k === doc.contract ? '<span class="sub">your contract</span>' : "";
+  $("ctotals").innerHTML = `<thead><tr><th>Contract</th><th>Battery 00:00 → 24:00</th><th>Bought / sold</th>
+      <th>Cost of the day</th><th>With the battery's change</th></tr></thead><tbody>` +
+    plans.map(([k, p]) => p.plan
+      ? `<tr><td>${KIND_NAMES[k] || esc(k)}${ownRow(k)}</td><td>${fmt(p.soc_start, 0)} → ${fmt(p.soc_end, 0)} %</td>
+         <td>${fmt(p.import_kwh, 1)} / ${fmt(p.export_kwh, 1)} kWh</td><td>${eur2(p.cost_eur)}</td><td>${eur2(p.net_eur)}</td></tr>`
+      : `<tr><td>${KIND_NAMES[k] || esc(k)}${ownRow(k)}</td><td class="err muted" colspan="4">No plan: ${esc(p.error)}.</td></tr>`).join("") +
+    "</tbody>";
+  const modes = new Set(plans.flatMap(([, p]) => p.plan ? p.plan.steps.map(modeOf) : []));
+  const sw = (c, label, extra = "") => `<span><i class="sw" style="background:var(${c})${extra}"></i>${label}</span>`;
+  $("clegend").innerHTML = [["charge", "--charge"], ["discharge", "--discharge"], ["self_use", "--self"],
+    ["peak_shave", "--shave"], ["solar_hold", "--hold"]].filter(([m]) => modes.has(m)).map(([m, c]) => sw(c, MODE_NAMES[m])).join("") +
+    `<span><i class="ln" style="border-color:var(--soc)"></i>battery level (right axis)</span>` +
+    (plans.some(([, p]) => p.plan && (p.plan.targets || []).some((t) => t.applied && t.window_end > doc.start
+      && t.window_end < doc.end)) ? '<span><i class="ring"></i>night target</span>' : "") +
+    (plans.some(([, p]) => p.plan && p.plan.steps.some((s) => s.est)) ? sw("--self", "price not published yet", ";opacity:0.35") : "");
+  const dyn = (doc.plans.dynamic || {}).plan;
+  const est = dyn ? dyn.steps.filter((s) => s.est) : [];
+  $("cnote").textContent = !est.length ? "" : est.length === dyn.steps.length
+    ? "The dynamic prices for this day are not published yet: the dynamic plan uses the prices of the same hours a day earlier."
+    : `From ${hm(est[0].start)} the dynamic prices are not published yet: the plan uses the same hours a day earlier (pale bars).`;
+  for (const [k, p] of plans) {
+    $("ch-" + k).innerHTML = (KIND_NAMES[k] || esc(k)) + own(k);
+    const slider = $("cs-" + k), start = p.soc_start ?? p.default_soc;
+    if (start !== undefined && cp.drag !== k) slider.value = Math.round(start);
+    $("co-" + k).textContent = start === undefined ? "–" : `${fmt(start, 0)} %`;
+    slider.disabled = !p.plan && !p.chosen;
+    $("cd-" + k).disabled = !p.chosen;
+    $("cf-" + k).textContent = p.default_from === undefined ? "" : p.chosen
+      ? `Set by you. Default ${fmt(p.default_soc, 0)} %: ${FROM[p.default_from] || p.default_from}.`
+      : `Default: ${FROM[p.default_from] || p.default_from}.`;
+    planChart($("cplan-" + k), p.plan, doc.day === doc.today ? doc.now : null,
+              {scale, key: `cplan-${k}-${doc.day}`, targets: false, empty: p.error ? `No plan: ${p.error}.` : undefined});
+  }
+}
+
+$("cprev").addEventListener("click", () => goContracts(-1));
+$("cnext").addEventListener("click", () => goContracts(1));
 
 // ---------------------------------------------------------------- tabs: one card at a time
-const TABS = [["plan", "Plan"], ["history", "Planned vs actual"], ["compare", "Fixed or dynamic"], ["solar", "Solar"],
-              ["peaks", "Peaks"], ["house", "House"], ["log", "Log"], ["settings", "Settings"]];
+const TABS = [["plan", "Plan"], ["history", "Planned vs actual"], ["compare", "Fixed or dynamic"],
+              ["contracts", "Plan per contract"], ["solar", "Solar"], ["peaks", "Peaks"], ["house", "House"], ["log", "Log"],
+              ["settings", "Settings"]];
 function showTab(name) {
   const all = name === "all";                           // (#all: every card, for a full-page print or screenshot)
   if (!all && !TABS.some(([k]) => k === name)) name = "plan";
@@ -1425,6 +1594,9 @@ function showTab(name) {
   try { if (!all) localStorage.setItem("bp-tab", name); } catch (e) { /* private window: not remembered */ }
   if (last) _render(last);                              // charts take their width from the card now shown
   renderHistory();
+  if (!$("ccard").hidden) {
+    if (!cp.doc || Date.now() - cp.at > 300000) loadContracts(); else renderContracts();
+  }
 }
 $("tabs").innerHTML = TABS.map(([k, label]) =>
   `<button type="button" role="tab" data-show="${k}" aria-selected="false">${label}</button>`).join("");

@@ -17,6 +17,7 @@ async function page(browser, opts, hash = "") {
   await p.goto(url + hash);
   await p.waitForSelector("#plan svg");
   if (hash === "#all") await p.waitForSelector("#hday svg");
+  if (hash === "#all") await p.waitForSelector("#cplan-dynamic svg");
   await p.waitForTimeout(500);
   const overflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   if (errors.length || overflow) throw new Error(`page errors ${JSON.stringify(errors)}, horizontal overflow ${overflow}`);
@@ -32,6 +33,7 @@ const card = (p, inner) => p.locator(".card", { has: p.locator(inner) });
   await card(desk, "#plan").screenshot({ path: path.join(out, "plan.png") });
   await card(desk, "#hday").screenshot({ path: path.join(out, "history.png") });
   await card(desk, "#cmp").screenshot({ path: path.join(out, "comparison.png") });
+  await card(desk, "#ctotals").screenshot({ path: path.join(out, "contracts.png") });
   await desk.locator(".grid", { has: desk.locator("#shade") }).screenshot({ path: path.join(out, "shade-peaks.png") });
 
   const phone = await page(browser, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: "light" });

@@ -1,6 +1,7 @@
 """The dashboard panel in the HA sidebar (ingress) and its JSON endpoint."""
 from __future__ import annotations
 
+import math
 import os
 import re
 from datetime import date
@@ -53,6 +54,34 @@ async def history_day(request: web.Request):
     doc = request.app[APP_KEY].history_day(day) if day else None
     if doc is None:
         raise web.HTTPNotFound(text="No history for that day.")
+    return web.json_response(doc, dumps=_dumps)
+
+
+async def contract_plans(request: web.Request):
+    """*Plan per contract*: `?day=YYYY-MM-DD` (default today) and per contract its battery level at
+    00:00 (`fixed=40&dynamic=55`; left out: the default)."""
+    q = request.query
+    day = None
+    if q.get("day"):
+        try:
+            day = date.fromisoformat(q["day"]) if DAY_RE.match(q["day"]) else None
+        except ValueError:
+            day = None
+        if day is None:
+            raise web.HTTPNotFound(text="No plan for that day.")
+    socs = {}
+    for kind in ("fixed", "dynamic", "variable"):
+        if kind in q:
+            try:
+                v = float(q[kind])
+            except ValueError:
+                v = math.nan
+            if not math.isfinite(v):
+                raise web.HTTPBadRequest(text=f"{kind}: a battery level in %, not {q[kind]!r}.")
+            socs[kind] = min(max(v, 0.0), 100.0)
+    doc = await request.app[APP_KEY].contract_plans(day, socs)
+    if doc is None:
+        raise web.HTTPNotFound(text="No plan for that day.")
     return web.json_response(doc, dumps=_dumps)
 
 
@@ -138,6 +167,7 @@ def make_web(app, allowed_ips: set[str] | None = None) -> web.Application:
     w.router.add_get("/health", health)
     w.router.add_get("/api/history", history_index)
     w.router.add_get("/api/history/{day}", history_day)
+    w.router.add_get("/api/contract_plans", contract_plans)
     w.router.add_post("/api/car_fill", car_fill)
     w.router.add_post("/api/force_shave", force_shave)
     w.router.add_get("/api/settings", settings_export)
