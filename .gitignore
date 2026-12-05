@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+
+# Personal data never belongs here (docs/agents/workflow.md): bills, tariff cards, contracts
+# and the settings file the page exports. tests/test_tools.py fails if one is committed anyway.
+*.pdf
+*.PDF
+battery-pilot-settings*.json

@@ -91,3 +91,16 @@ def test_files_named_in_the_agent_docs_exist():
 
 def test_claude_md_stays_short():
     assert len(read("CLAUDE.md").splitlines()) <= 120      # the detail belongs in docs/agents/
+
+
+# ---------------------------------------------------------------- personal data
+PERSONAL_FILES = re.compile(r"(\.pdf$|(^|/)battery-pilot-settings[^/]*\.json$)", re.IGNORECASE)
+
+
+def test_no_pdfs_or_exported_settings_are_committed():
+    """Bills, tariff cards and exported settings hold a real installation's data (CLAUDE.md)."""
+    try:
+        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("not a git checkout")
+    assert [f for f in tracked.splitlines() if PERSONAL_FILES.search(f)] == []
