@@ -637,7 +637,7 @@ or more than 2.5 kW).
 
 | Setting | Found automatically | Needed |
 | --- | --- | --- |
-| `car_charger_power` | never: only used when you set it | optional: a power sensor of the charger. When set, the car counts as charging above 1 kW and `car_min_kw` is not needed |
+| `car_charger_power` | never: only used when you set it | optional: a power sensor of the charger, or the car's own charging power from its integration. When set, the car counts as charging above 1 kW and `car_min_kw` is not needed |
 
 ### Everything else it reads
 
@@ -986,13 +986,23 @@ followed again. Without the peak-shaving switch nothing changes: the car is only
   that line is not shown.
 - **What you see.** Two events, "Car charging detected" and "Car charging ended" with the
   kWh. The sensor `sensor.battery_pilot_car_power`, and a line in the plan card.
+- **A car integration works too.** The *Car charger power* entity can also be the car's
+  own charging-power sensor from its Home Assistant integration (for example the Mercedes
+  integration's *Charging power*). At least 1 kW counts as charging; less, or a negative
+  value (some integrations show −1 kW when the car is unplugged), does not. A car or
+  charger limited to a low fixed power, such as 2 kW, needs a sensor like this: a 2 kW jump
+  in house consumption looks the same as an oven or a dishwasher. A cloud integration can
+  lag a minute or two, which does no harm, but if it stops updating while it shows the car
+  charging, the session goes on, and the house's consumption in those hours is learned too
+  low. Check that "Car charging ended" comes when the charge ends.
 
 Limits:
 
 - A long burst of a hob or oven can be taken for a car. The peak is then shaved while you
   cook, which does no harm, and the burst is not learned as house consumption.
 - Without the charger entity, sessions below `car_min_kw` are not detected, for example a
-  charger in solar-surplus mode.
+  charger in solar-surplus mode or one limited to about 2 kW. Use a charger or car power
+  sensor instead (above).
 - Not yet checked on a real installation: that the inverter's house-load sensor includes
   the charger.
 - It does not read the car's battery level or whether it is plugged in. The code is ready
