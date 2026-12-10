@@ -100,24 +100,24 @@ async def test_an_extreme_price_sells_below_the_reserve_through_the_solis(tmpdat
 
 # ---------------------------------------------------------------- a disappointing sun
 @pytest.mark.slow
-async def test_when_the_sun_disappoints_the_dear_evening_is_still_covered(tmpdata, monkeypatch):
+async def test_when_the_sun_disappoints_the_expensive_evening_is_still_covered(tmpdata, monkeypatch):
     """The evening before, the battery was sold for a 35 kWh day; only half of it comes. The replans
-    see the battery fill more slowly and keep it for the dear evening instead of selling more."""
+    see the battery fill more slowly and keep it for the expensive evening instead of selling more."""
     monkeypatch.setattr("pilot.app.REFRESH_S", 900)              # (a long day: replan every 15 minutes)
     fc = {**sun(date(2026, 6, 14), 35), **sun(date(2026, 6, 15), 35), **sun(date(2026, 6, 16), 35)}
     prices = hourly_prices(date(2026, 6, 14), lambda d, h: 0.21 if 18 <= h < 22 else 0.02 if 11 <= h < 17 else 0.095)
     fake = FakeHA(utc(2026, 6, 14, 17, 0), soc=90, prices=prices, forecast=fc, load=lambda t: 0.45,
                   pv=lambda t: fc.get(t.replace(minute=0, second=0, microsecond=0), 0.0) * 0.5)
     app = await start(tmpdata, fake, contract="dynamic")
-    dear = [0.0]
+    expensive = [0.0]
 
     def watch():
         local = fake.now.astimezone(TZ)
         if local.day == 15 and 18 <= local.hour < 22:
-            dear[0] += fake.import_kw * 60 / 3600
+            expensive[0] += fake.import_kw * 60 / 3600
 
     await run(app, fake, utc(2026, 6, 15, 22, 0), step_s=60, each=watch)
-    assert dear[0] < 0.1                                         # nothing bought in the dear evening
+    assert expensive[0] < 0.1                                    # nothing bought in the expensive evening
     assert app.peaks.month_peak(fake.now, TZ) <= Options().import_limit_kw + 0.1
 
 

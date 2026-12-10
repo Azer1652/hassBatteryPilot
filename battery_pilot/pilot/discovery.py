@@ -91,7 +91,7 @@ NEEDED_FOR = {
     "inverter_grid_power": "reading the inverter's own use at its grid port (it is worked out from the meters without it)",
     "battery_voltage": "amps to kW (the battery_voltage option is used without it)",
     "export_limit": "blocking export at negative prices",
-    "peak_shaving_switch": "peak shaving: keeping the battery for a dearer hour while the grid feeds the house",
+    "peak_shaving_switch": "peak shaving: keeping the battery for a more expensive hour while the grid feeds the house",
     "peak_shaving_limit": "setting the peak-shaving power to the import limit (the inverter's own value is used without it)",
     "feed_in_priority_switch": "solar hold: exporting morning surplus to keep room in the battery for midday",
     "self_use_switch": "putting the inverter back in its Self-Use mode after peak shaving or solar hold",

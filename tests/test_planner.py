@@ -9,7 +9,7 @@ import pytest
 from fake_ha import RATES_EARLY_2026
 
 from pilot.config import Options
-from pilot.planner import Slot, Step, make_plan, night_target, night_windows, optimize, slot_grid
+from pilot.planner import Slot, Step, make_plan, night_target, night_windows, optimize, resale_slots, slot_grid
 from pilot.prices import PriceSlot
 from pilot.simulate import Battery, step
 from pilot.simulate import step as sim_step
@@ -469,25 +469,25 @@ def test_battery_is_filled_completely_when_selling_it_later_pays(factor):
 
 
 @pytest.mark.parametrize("base,evening,pays", [(0, 250, True), (100, 130, False)])
-def test_battery_is_charged_only_for_what_the_house_uses_in_the_dear_hours(base, evening, pays):
+def test_battery_is_charged_only_for_what_the_house_uses_in_the_expensive_hours(base, evening, pays):
     """Exporting earns nothing here, so stored energy is only worth what it saves the house. It is
-    bought cheaply just before the dear evening, as much as the house uses then and no more, when
+    bought cheaply just before the expensive evening, as much as the house uses then and no more, when
     the price difference beats losses and wear."""
     dyn = DynamicTariff(Options())
     market = [base] * 17 + [evening] * 5 + [base] * 2
     steps = optimize(B, hourly([dyn.buy(None, m) for m in market], [-1.0] * 24, load=0.5), soc0=B.min_soc,
                      terminal_c_kwh=0)
-    dear = steps[17:22]
+    expensive = steps[17:22]
     assert all(s.action != "discharge" for s in steps)                   # nothing is sold
     if not pays:                                    # 23.8 c now against 27.1 c later: losses and wear eat it
         assert all(s.action != "charge" for s in steps)
         return
-    need = sum(s.load_kwh for s in dear) / B.eta_d / (B.capacity_kwh / 100)   # SOC points the house uses
-    assert any(s.action == "charge" for s in steps[:17]) and all(s.action != "charge" for s in dear)
-    assert dear[0].soc_start == pytest.approx(B.min_soc + need, abs=3)   # what the evening needs...
+    need = sum(s.load_kwh for s in expensive) / B.eta_d / (B.capacity_kwh / 100)   # SOC points the house uses
+    assert any(s.action == "charge" for s in steps[:17]) and all(s.action != "charge" for s in expensive)
+    assert expensive[0].soc_start == pytest.approx(B.min_soc + need, abs=3)   # what the evening needs...
     assert max(s.soc_end for s in steps) <= B.min_soc + need + 3         # ...and no more (it is not filled up)
-    assert dear[-1].soc_end <= B.min_soc + 1                             # used up by the end of the dear hours
-    assert sum(s.import_kwh for s in dear) < 0.25                        # the house hardly buys at the dear price
+    assert expensive[-1].soc_end <= B.min_soc + 1                        # used up by the end of the expensive hours
+    assert sum(s.import_kwh for s in expensive) < 0.25                   # the house hardly buys at the expensive price
 
 
 # ---------------------------------------------------------------- price spikes and the capacity tariff
@@ -585,12 +585,48 @@ def test_without_a_capacity_tariff_the_import_limit_is_never_crossed():
 
 
 def test_winter_exports_only_when_buying_back_later_costs_less():
-    """300 EUR/MWh in the evening is not enough on a dull day: the house would buy it back at
-    least as dear. An extreme price is."""
-    _, plan = _spike_plan(lambda t: 300 if 18 <= t.hour < 22 else 150 if 6 <= t.hour < 9 else 95, soc=90)
-    assert plan.winter and all(s.action != "discharge" for s in plan.steps)
+    """On a dull day the battery is sold only where that pays even after buying the energy back at the
+    cheapest later price in the plan. Against 95 EUR/MWh at night, 250 in the evening does not pay
+    (sold at 23.7 c, 20.5 c after the losses and wear, bought back at 23.2 c); 300 does, down to the
+    reserve. An extreme price also goes below the reserve."""
+    def evening(peak):
+        return lambda t: peak if 18 <= t.hour < 22 else 150 if 6 <= t.hour < 9 else 95
+    _, plan = _spike_plan(evening(250), soc=90)
+    assert plan.winter and not plan.allow_export and all(s.action != "discharge" for s in plan.steps)
+    o, plan = _spike_plan(evening(300), soc=90)
+    sold = [s for s in plan.steps if s.action == "discharge"]
+    assert plan.winter and sold and all(18 <= s.start.astimezone(BXL).hour < 22 for s in sold)
+    assert min(s.soc_end for s in sold) >= o.battery_reserve_soc and all(s.reserve is None for s in sold)
     _, plan = _spike_plan(lambda t: 4000 if (t.day == 14 and t.hour == 19) else 95, soc=90)
     assert plan.winter and _hour(plan, 19).action == "discharge"
+
+
+def test_winter_sells_nothing_without_a_cheaper_hour_later_in_the_plan():
+    """The evening is expensive, but so is everything after it: nothing would buy the energy back cheaper."""
+    _, plan = _spike_plan(lambda t: 300 if (t.day > 14 or t.hour >= 18) else 95, soc=90)
+    assert plan.winter and all(s.action != "discharge" for s in plan.steps)
+
+
+def test_resale_slots():
+    slots = hourly([30, 30, 20, 40], [5, 40, 5, 5])
+    assert resale_slots(B, slots) == {1}                 # 40 c sold beats 20 c bought back later
+    assert resale_slots(B, hourly([30, 50, 50], [5, 45, 5])) == frozenset()     # bought back at 50 c: no
+    assert resale_slots(B, hourly([20, 30], [5, 40])) == frozenset()            # the cheap hour is before it
+
+
+# A real winter day on a dynamic contract (buy prices in c/kWh, read off a chart).
+WINTER_DAY_BUY = {0: 37, 1: 37, 2: 37, 3: 33, 4: 33, 5: 33, 6: 37, 7: 50, 8: 75, 9: 70, 10: 62, 11: 58, 12: 55,
+                  13: 57, 14: 62, 15: 72, 16: 80, 17: 95, 18: 106, 19: 100, 20: 75, 21: 52, 22: 50, 23: 47}
+
+
+def test_a_dynamic_winter_day_sells_at_the_evening_peak():
+    market = {h: ((c - 11.33) / 1.06 - 0.408) / 0.102 for h, c in WINTER_DAY_BUY.items()}
+    o, plan = _spike_plan(lambda t: market[t.hour], soc=82, at=0, peak_buffer_pct=30)
+    sold = [s for s in plan.steps if s.action == "discharge" and s.start.astimezone(BXL).day == 14]
+    assert plan.winter and not plan.allow_export
+    assert sold and {s.start.astimezone(BXL).hour for s in sold} <= {16, 17, 18, 19, 20}
+    assert min(s.soc_end for s in sold) >= o.battery_reserve_soc
+    assert sum(s.export_kwh for s in sold) > 3
 
 
 # ---------------------------------------------------------------- not switching back and forth
@@ -744,7 +780,7 @@ def _evening_load(t0, t1):
 @pytest.mark.parametrize("efficiency", [90, 85])
 def test_no_winter_night_charge_when_the_night_rate_does_not_pay(efficiency):
     """A dull November day on the default day/night rates (3.4 c apart). The 70 % night target was
-    forced: the plan bought at night what losses and wear make dearer than the day rate, and with
+    forced: the plan bought at night what losses and wear make more expensive than the day rate, and with
     that refill compulsory it "held" the battery with a small grid charge at 17-18h, at the day rate."""
     from pilot.planner import night_charge_pays
     o = Options(round_trip_efficiency_pct=efficiency)
@@ -774,8 +810,8 @@ def test_a_night_rate_that_pays_still_gets_its_winter_target():
 
 
 # ---------------------------------------------------------------- peak shaving
-def test_peak_shaving_keeps_the_battery_for_the_dear_hours():
-    """Four cheap hours, then dear ones, and a battery too small for both: with the inverter's
+def test_peak_shaving_keeps_the_battery_for_the_expensive_hours():
+    """Four cheap hours, then expensive ones, and a battery too small for both: with the inverter's
     peak-shaving switch the grid feeds the house in the cheap hours."""
     slots = hourly([27] * 4 + [31] * 6, [3] * 10, load=[0.3] * 4 + [0.6] * 6)
     plain = optimize(B, slots, 14)
@@ -839,8 +875,8 @@ def test_sticky_and_following_know_peak_shaving():
 
 
 # ---------------------------------------------------------------- selling before a day with too much sun
-def test_dynamic_sells_in_the_dear_evening_before_a_day_with_more_sun_than_fits():
-    """Tomorrow's sun fills the battery and more. Tonight's dear hour pays more than tomorrow's
+def test_dynamic_sells_in_the_expensive_evening_before_a_day_with_more_sun_than_fits():
+    """Tomorrow's sun fills the battery and more. Tonight's expensive hour pays more than tomorrow's
     midday: the battery is sold down tonight. Before a dull day at the same prices it is kept."""
     o = Options(winter_mode="peaks_only")
     day = datetime(2026, 6, 14, 0, 0, tzinfo=BXL)
@@ -854,7 +890,7 @@ def test_dynamic_sells_in_the_dear_evening_before_a_day_with_more_sun_than_fits(
     sunny = make_plan(now, BXL, o, DynamicTariff(o), prices, _flat_load(0.4), _bell(40.0), soc=90)
     assert sold(sunny) > 3
     at20 = next(s for s in sunny.steps if s.start.astimezone(BXL).hour == 20)
-    assert at20.action == "discharge" and at20.export_kwh > 3                      # most of it in the dear hour
+    assert at20.action == "discharge" and at20.export_kwh > 3                      # most of it in the expensive hour
     assert min(s.soc_end for s in sunny.steps if s.action == "discharge") >= o.battery_reserve_soc
     dull = make_plan(now, BXL, o, DynamicTariff(o), prices, _flat_load(0.4), _bell(1.0), soc=90)
     assert sold(dull) == 0
@@ -993,7 +1029,7 @@ def energy(kw_at):
 
 
 def _boost_plan(spike: float):
-    """14 March, 10:00: an evening at 3.4 kW (price 150) before a dear morning (400, 3.0 kW), battery at 40 %."""
+    """14 March, 10:00: an evening at 3.4 kW (price 150) before an expensive morning (400, 3.0 kW), battery at 40 %."""
     o = Options(contract="dynamic")
     start = datetime(2026, 3, 14, tzinfo=BXL).astimezone(timezone.utc)
     prices = []

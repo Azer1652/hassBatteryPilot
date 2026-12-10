@@ -47,8 +47,9 @@ What it does:
   so the battery can cover a cooking peak.
 - **Handles winter.** On a dull day ahead (corrected solar below the threshold), the
   battery is grid-charged during the night to carry the house through the day. In
-  winter no battery energy is exported, except at a price so high that buying it back
-  later costs less.
+  winter battery energy is exported only where selling pays even after buying it back
+  later at the cheapest price in the plan (on a dynamic contract, usually the evening
+  peak against the next cheap night).
 - **Learns your tree shade.** It compares what your panels deliver with the forecast
   for every week of the year and hour of the day. Low winter sun behind trees gets its
   own correction; summer noon keeps its own. Each day's correction blends the weeks
@@ -60,7 +61,7 @@ What it does:
 - **Trades with the grid when it pays, and says why not.** Buying a kWh to sell it
   later earns `sell price × round-trip efficiency − wear − buy price`. The grid fees are
   on every kWh bought, so with the default rates a kWh bought at a market price of 0 must
-  be sold at about 165 €/MWh to break even. Buying cheap to avoid buying dear needs a much
+  be sold at about 165 €/MWh to break even. Buying cheap to avoid buying at a high price needs a much
   smaller difference, about 33 €/MWh, but is limited to what the house uses. The plan
   card shows the best pair of hours of the next 24 hours with your rates, and the selling
   price from which trading would pay.
@@ -118,11 +119,11 @@ Home Assistant once and uninstall the Battery Playbook app.
 
 | Situation | What the battery does |
 | --- | --- |
-| Dull day ahead (winter), strategy `full_day` | When the night price is low enough to pay for it (see *Winter strategy*): charged from the grid at night, at the cheapest moments, to the **night target** by the time the night tariff ends. The target is what the house needs until evening after the corrected solar, plus the safety margin, but never more than the night window can charge under the import limit. No battery export, except at a price so high that buying the energy back later costs less. |
+| Dull day ahead (winter), strategy `full_day` | When the night price is low enough to pay for it (see *Winter strategy*): charged from the grid at night, at the cheapest moments, to the **night target** by the time the night tariff ends. The target is what the house needs until evening after the corrected solar, plus the safety margin, but never more than the night window can charge under the import limit. No battery export, except where selling pays even after buying the energy back later at the cheapest price in the plan, after the losses and the wear (on a dynamic contract, usually the evening peak against the next cheap night); then down to the reserve, and at a price so high that it beats the most expensive later price, down to the minimum. |
 | Dull day ahead (winter), strategy `peaks_only` | Only enough charge to cover your usual quarter-hour peaks (cooking, kettle) under the import limit, plus whatever the prices make worth it. |
 | Dull day ahead (winter), night charging does not pay | No night target: the battery is not filled at a loss. It keeps enough for your usual peaks, as with `peaks_only`. |
 | Dull day ahead (winter), with *Winter: keep the battery at* | Self-use stops at that level; at or below it the inverter is in peak shaving, so the house runs on the grid (the battery covers only what is above the import limit) and the level is kept for the car. Nothing is bought to fill it back: solar and the night target do. Self-use returns only 5 points above the level, at least 15 minutes after the last switch. |
-| Peak shaving (when the inverter has the switch) | In hours where the battery's energy is worth more later (a dearer hour of the plan, or a peak it must cover), the inverter is put in its **peak-shaving mode**: the grid feeds the house up to the *Grid import limit* and the battery only gives what is above it. Typical: the night hours on a day/night contract when the battery cannot carry both the night and the day. It is never used just to end the plan with a fuller battery. |
+| Peak shaving (when the inverter has the switch) | In hours where the battery's energy is worth more later (a more expensive hour of the plan, or a peak it must cover), the inverter is put in its **peak-shaving mode**: the grid feeds the house up to the *Grid import limit* and the battery only gives what is above it. Typical: the night hours on a day/night contract when the battery cannot carry both the night and the day. It is never used just to end the plan with a fuller battery. |
 | Solar hold (when the inverter has the switch) | While there is solar surplus, the inverter's **feed-in priority** is switched on: the surplus is exported and not stored, and the battery keeps its room for later hours in which surplus cannot be sold (a negative sell price with export blocked, or more surplus than the export limit). The plan uses it only where it lowers the cost. In this mode the battery does not feed the house, so Battery Pilot switches it on only with at least 0.3 kW of surplus and returns to self-use when the surplus is gone. |
 | Any day | The battery keeps enough energy for the quarter-hour peaks Battery Pilot has learned for each weekday and hour, topping up shortly before if needed. |
 | Sunny day ahead | No grid charging: the sun fills the battery. |
@@ -232,13 +233,13 @@ decides* above.
 ```mermaid
 flowchart TD
     W{"Winter day?"} -- yes --> T{"full_day, and night<br/>charging pays?"}
-    T -- yes --> T1["Night target<br/>grid charge at night to carry the day,<br/>no export"]
+    T -- yes --> T1["Night target<br/>grid charge at night to carry the day,<br/>export only where buying back pays"]
     T -- no --> T2["Keep enough<br/>for the usual peaks"]
     W -- no --> S{"Sun fills the<br/>battery anyway?"}
     S -- yes --> S1["Sell beforehand what<br/>the house will not need"]
     S -- no --> S2["Self-use"]
     T1 & T2 & S1 & S2 --> X{"Dynamic contract<br/>with a spread<br/>that pays?"}
-    X -- yes --> X1["Charge in cheap hours,<br/>export in dear ones"]
+    X -- yes --> X1["Charge in cheap hours,<br/>export in expensive ones"]
     X -- no --> Y["Peak shaving where the energy is worth more later,<br/>solar hold where room is worth more than storing"]
     X1 --> Y
 ```
@@ -270,13 +271,13 @@ the level) and uses the battery for the house, also below the level. The level t
 that day. Whether cycling pays is decided per day from that day's prices, on every contract:
 
 - Take a kWh bought at the day's cheapest price, after the charge loss.
-- Compare it with the kWh it replaces in the day's dearest hours, after the discharge loss and
-  the battery wear. The dearest hours are the ones that the energy between the peak buffer and the
-  level would cover at your usual consumption.
+- Compare it with the kWh it replaces in the day's most expensive hours, after the discharge loss
+  and the battery wear. The most expensive hours are the ones that the energy between the peak
+  buffer and the level would cover at your usual consumption.
 - If the first costs less, cycling pays.
 
 With the default fixed day and night rates it never pays, so the level is kept. On a dynamic
-contract it usually pays on a winter day: cheap night hours against a dear evening. A fixed
+contract it usually pays on a winter day: cheap night hours against an expensive evening. A fixed
 contract with a much cheaper night rate cycles too. Prices and usual consumption decide it, not
 the battery level, so the answer stays the same through the day. The Plan tab says which it is.
 
@@ -856,8 +857,8 @@ variable contract against fixed on the same days only.
 | Setting | Key | Default | What it does |
 | --- | --- | --- | --- |
 | Winter day when solar is below | `winter_solar_threshold_kwh` | 12 kWh | A day whose shade-corrected forecast is below this is a winter day. |
-| Winter strategy | `winter_mode` | full_day | `full_day`: on winter days fill the battery at night to carry the day when the night price pays for it, no battery export. `peaks_only`: never a night target, keep only enough for your usual peaks (see below). |
-| Winter: keep the battery at | `winter_hold_soc` | 0 % (off) | On winter days (the day's shade-corrected forecast below the threshold above), self-use stops at this level; at or below it the inverter is in peak shaving, so the house runs on the grid and the battery only covers what is above the import limit. The battery is then part-filled when the car arrives: the car may use it down to the minimum + peak buffer. Nothing charges it back from the grid for this level (solar and the plan's own charging fill it). The level is kept only on days when cycling the battery does not pay: when charging at the day's cheapest hours and using the battery in its dearest hours pays more, as it usually does on a dynamic contract, the plan does that and the level sets nothing that day (see *The peak buffer and the winter level*). Self-use comes back only 5 points above the level, and a switch waits at least 15 minutes after the last one, so the inverter does not flip back and forth. Whether a day is a winter day is decided once per day. Needs the inverter's peak-shaving switch; without it the setting is ignored. Only above the minimum + peak buffer. |
+| Winter strategy | `winter_mode` | full_day | `full_day`: on winter days fill the battery at night to carry the day when the night price pays for it; no battery export, except where selling pays even after buying the energy back later at the cheapest price in the plan. `peaks_only`: never a night target, keep only enough for your usual peaks (see below). |
+| Winter: keep the battery at | `winter_hold_soc` | 0 % (off) | On winter days (the day's shade-corrected forecast below the threshold above), self-use stops at this level; at or below it the inverter is in peak shaving, so the house runs on the grid and the battery only covers what is above the import limit. The battery is then part-filled when the car arrives: the car may use it down to the minimum + peak buffer. Nothing charges it back from the grid for this level (solar and the plan's own charging fill it). The level is kept only on days when cycling the battery does not pay: when charging at the day's cheapest hours and using the battery in its most expensive hours pays more, as it usually does on a dynamic contract, the plan does that and the level sets nothing that day (see *The peak buffer and the winter level*). Self-use comes back only 5 points above the level, and a switch waits at least 15 minutes after the last one, so the inverter does not flip back and forth. Whether a day is a winter day is decided once per day. Needs the inverter's peak-shaving switch; without it the setting is ignored. Only above the minimum + peak buffer. |
 | Night target safety margin | `safety_margin_pct` | 30 % | SOC points added to what the day needs, for `full_day`. Raise it if the battery runs empty before night on cloudy days. |
 
 ### Inverter and alerts
@@ -889,15 +890,19 @@ day, **when that pays**. A kWh bought at night and used by day is charged and di
 With the default rates (30.55 c by day, 27.18 c at night, 90 %, 2 c) that is 28.7 c against
 27.0 c: night charging loses money, so there is no night target and the battery is kept
 for your peaks. The plan card says so. On a contract with a much cheaper night, or on a
-dynamic contract with cheap night hours, the target applies as before. Battery export
-stays off on winter days either way.
+dynamic contract with cheap night hours, the target applies as before. Either way, battery
+export stays off on winter days except where selling pays even after buying the energy back
+later at the cheapest price in the plan: a kWh sold, after the discharge loss and the wear,
+must bring more than the cheapest later hour charges for it, after the charge loss. With a
+fixed contract's sell price that never happens; on a dynamic contract the evening peak
+usually beats the next cheap night. The battery is then sold down to the reserve.
 
 `peaks_only` never sets a night target, whatever the prices, and allows battery export on
 winter days too.
 
 With the inverter's **peak-shaving switch** (see *Solis controls*), a battery that is kept
 for the peaks is not emptied by the house first: at night the grid feeds the house and the
-battery waits for the dearer day hours and for the peaks.
+battery waits for the more expensive day hours and for the peaks.
 
 ### Solar hold (feed-in priority)
 

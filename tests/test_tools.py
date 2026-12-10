@@ -34,7 +34,7 @@ def test_plan_probe_reads_an_exported_settings_file_and_a_price_pattern(tmp_path
                      "--prices", "base=80,19-21=300", "--hours", "8"])
     out = capsys.readouterr().out
     assert "contract dynamic" in out and "min 20 %" in out
-    assert re.search(r"19:00 .* discharge", out) and not re.search(r"17:00 .* discharge", out)   # sells in the dear hours
+    assert re.search(r"19:00 .* discharge", out) and not re.search(r"17:00 .* discharge", out)   # sells in the expensive hours
 
 
 def test_plan_probe_price_pattern_and_solar():
@@ -91,3 +91,16 @@ def test_files_named_in_the_agent_docs_exist():
 
 def test_claude_md_stays_short():
     assert len(read("CLAUDE.md").splitlines()) <= 120      # the detail belongs in docs/agents/
+
+
+# ---------------------------------------------------------------- personal data
+PERSONAL_FILES = re.compile(r"(\.pdf$|(^|/)battery-pilot-settings[^/]*\.json$)", re.IGNORECASE)
+
+
+def test_no_pdfs_or_exported_settings_are_committed():
+    """Bills, tariff cards and exported settings hold a real installation's data (CLAUDE.md)."""
+    try:
+        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("not a git checkout")
+    assert [f for f in tracked.splitlines() if PERSONAL_FILES.search(f)] == []

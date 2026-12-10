@@ -1416,7 +1416,7 @@ let render = function (s) {
           ? "and is not filled at night: after the losses of charging and discharging and the battery wear, the night price is not below the day price."
           : "(winter strategy: peaks only).")
       : `Winter day ahead (${t.solar_kwh} kWh solar after shade): the battery is charged towards ${t.soc} % by the end of the night, ` +
-        `as far as the import limit allows. No export in winter, except at prices so high that buying back later costs less.`;
+        `as far as the import limit allows. No export in winter, except where selling pays even after buying the energy back later at the cheapest price.`;
   $("plannote").textContent = [note, planExtras(s.plan)].filter(Boolean).join(" ");
   comparison(s.comparison || {});
   $("solar").innerHTML = kpi("today, after shade", fmt(s.solar.today) + " kWh") + kpi("tomorrow, after shade", fmt(s.solar.tomorrow) + " kWh")

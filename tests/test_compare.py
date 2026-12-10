@@ -144,7 +144,7 @@ def test_fees_count_for_the_part_of_the_month_that_is_in_the_bill():
         c.add_quarter(_quarter(h), 350.0, o, BXL)
     r = c.report("2026-06", o)
     assert r["days"] == pytest.approx(8 / 96, abs=0.05) and r["month_days"] == 30
-    assert r["same_usage"]["dynamic_eur"] > r["same_usage"]["fixed_eur"]      # the dearer energy decides
+    assert r["same_usage"]["dynamic_eur"] > r["same_usage"]["fixed_eur"]      # the more expensive energy decides
     assert r["same_usage"]["fixed_eur"] < 1.0                                  # not a month of fees
     full = Comparison()
     m = full.month("2026-06")

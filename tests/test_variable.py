@@ -99,9 +99,9 @@ def test_a_published_index_prices_buying_only():
     c.month("2026-06")["variable_index"] = 120.0
     published = c.report("2026-06", o)["same_usage"]["variable_eur"]
     night_h = sum(1 for h in range(24) if h < 7 or h >= 22)
-    dearer = (0.25 * (24 - night_h) * (VariableTariff(o, 120.0).rate(False) - VariableTariff(o, 100.0).rate(False))
-              + 0.25 * night_h * (VariableTariff(o, 120.0).rate(True) - VariableTariff(o, 100.0).rate(True))) / 100
-    assert published - plain == pytest.approx(dearer, abs=0.01)          # the sales did not move
+    extra = (0.25 * (24 - night_h) * (VariableTariff(o, 120.0).rate(False) - VariableTariff(o, 100.0).rate(False))
+             + 0.25 * night_h * (VariableTariff(o, 120.0).rate(True) - VariableTariff(o, 100.0).rate(True))) / 100
+    assert published - plain == pytest.approx(extra, abs=0.01)           # the sales did not move
 
 
 

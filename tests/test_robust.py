@@ -81,7 +81,7 @@ async def test_prices_that_cannot_be_read_keep_the_ones_already_known(tmpdata):
     assert any("Reading prices failed" in e["text"] for e in app.events)
 
 
-def _evening_dear(first_day, days, minutes):
+def _evening_expensive(first_day, days, minutes):
     """Price list (EUR/kWh) from `first_day`: 0.05 until 17:00, 0.20 after. The day's average is 93.75 EUR/MWh."""
     return [{"time": (first_day + timedelta(minutes=minutes * k)).isoformat(),
              "price": 0.05 if (k * minutes // 60) % 24 < 17 else 0.20} for k in range(days * 24 * 60 // minutes)]
@@ -90,16 +90,16 @@ def _evening_dear(first_day, days, minutes):
 @pytest.mark.parametrize("minutes", [15, 60])
 async def test_a_days_market_average_is_not_redone_from_what_is_left_of_the_day(tmpdata, minutes):
     """Prices are kept for 3 days. While a day was being dropped, its average was taken again from
-    the hours still there: its dear evening. With quarter-hour prices 93.75 became 137.5, then 200.
+    the hours still there: its expensive evening. With quarter-hour prices 93.75 became 137.5, then 200.
     That average sets the fixed contract's sell price and the break-even alerts."""
     day = datetime(2026, 11, 5, tzinfo=TZ)
-    fake = FakeHA(utc(2026, 11, 5, 12, 0), prices=_evening_dear(day, 2, minutes))
+    fake = FakeHA(utc(2026, 11, 5, 12, 0), prices=_evening_expensive(day, 2, minutes))
     app = await started(tmpdata, fake)
     assert app.daily_market == {"2026-11-05": 93.75}                   # (tomorrow is not a day yet)
     for hour, minute in ((3, 0), (12, 0), (18, 30), (19, 30)):
         fake.now = utc(2026, 11, 8, hour, minute)
         fake.s["sensor.current_electricity_market_price"]["attributes"]["prices"] = \
-            _evening_dear(day + timedelta(days=3), 2, minutes)       # the sensor lists today and tomorrow
+            _evening_expensive(day + timedelta(days=3), 2, minutes)       # the sensor lists today and tomorrow
         await app.refresh()
         assert app.daily_market["2026-11-05"] == 93.75
         assert app.daily_market["2026-11-08"] == 93.75
@@ -110,7 +110,7 @@ async def test_a_days_market_average_is_not_redone_from_what_is_left_of_the_day(
 async def test_averages_taken_from_parts_of_days_are_dropped_once(tmpdata, minutes, marked, kept):
     """A state saved before the fix, with quarter-hour prices: its daily averages are the evenings."""
     day = datetime(2026, 11, 5, tzinfo=TZ)
-    fake = FakeHA(utc(2026, 11, 5, 12, 0), prices=_evening_dear(day, 2, minutes))
+    fake = FakeHA(utc(2026, 11, 5, 12, 0), prices=_evening_expensive(day, 2, minutes))
     app = await started(tmpdata, fake)
     app.save_state()
     with open(app.state_file, encoding="utf-8") as f:
