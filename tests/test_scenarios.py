@@ -112,7 +112,7 @@ def test_peak_shaving_saves_in_winter_and_changes_nothing_in_summer(winter, summ
         assert yearsim.month_eur(s_shave, kind, o) <= yearsim.month_eur(s, kind, o) + 0.01
 
 
-def test_price_spikes_make_dynamic_cheaper_and_never_dearer(monkeypatch):
+def test_price_spikes_make_dynamic_cheaper_and_never_more_expensive(monkeypatch):
     """Four synthetic March days with an extreme negative and an extreme positive hour, replayed
     with the rules that cross the import limit and the reserve, and with those rules switched off."""
     import pilot.planner as planner

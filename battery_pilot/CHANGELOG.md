@@ -1,16 +1,22 @@
 # Changelog
 
+## 2.27.1
+
+- **Plainer wording.** The settings, messages and documentation now say "more expensive" and "most
+  expensive" where they said "dearer" and "dearest" (an older British word for expensive). Nothing
+  else changes.
+
 ## 2.27.0
 
 On a winter day the battery can now sell high and buy back low.
 
 - **Selling on winter days when buying back pays.** Under the winter strategy *full day* (the
   default), the battery did not export on a winter day unless selling beat buying the energy back
-  at the dearest later price. The evening peak on a dynamic contract almost never passed that. It
-  now sells wherever selling pays even after buying the energy back at the cheapest later price in
-  the plan, after the losses and the wear: on a dynamic contract, usually the evening peak against
-  the next cheap night. It sells down to the battery reserve, as on other days, and only when such
-  a cheaper hour is in the plan.
+  at the most expensive later price. The evening peak on a dynamic contract almost never passed
+  that. It now sells wherever selling pays even after buying the energy back at the cheapest later
+  price in the plan, after the losses and the wear: on a dynamic contract, usually the evening peak
+  against the next cheap night. It sells down to the battery reserve, as on other days, and only
+  when such a cheaper hour is in the plan.
 - Example, a dynamic winter day with 106 c at 18:00 and 33 c at night: the battery used to stay
   idle at the peak. It now sells about 7.5 kWh between 17:00 and 19:00 and charges again later.
   The day's cost drops from about €6.11 to €4.35.
@@ -25,13 +31,13 @@ not pay.
 
 - **On every contract, the plan now prefers whatever pays more.** Keeping the level means the house
   runs on the grid while the battery waits. On a day when charging at the cheapest hours and using the
-  battery in the dearest ones pays more, the plan does that instead: it charges as far as that pays
-  (below, up to or above the level) and uses the battery for the house, also below the level.
+  battery in the most expensive ones pays more, the plan does that instead: it charges as far as that
+  pays (below, up to or above the level) and uses the battery for the house, also below the level.
 - **Decided per day from that day's prices.** A kWh bought at the day's cheapest price, after the
-  charge loss, is compared with the kWh it replaces in the day's dearest hours, after the discharge
-  loss and the battery wear. With the default fixed day and night rates cycling never pays, so a fixed
-  contract keeps the level as before. On a dynamic contract it usually pays on a winter day. A fixed
-  contract with a much cheaper night rate cycles too.
+  charge loss, is compared with the kWh it replaces in the day's most expensive hours, after the
+  discharge loss and the battery wear. With the default fixed day and night rates cycling never
+  pays, so a fixed contract keeps the level as before. On a dynamic contract it usually pays on a
+  winter day. A fixed contract with a much cheaper night rate cycles too.
 - The *Plan* tab says which it is. On *Plan per contract*, the note under each chart says whether that
   contract keeps the level or cycles the battery.
 - The nightly *Fixed or dynamic* replay plans the same way, so with a winter level set, the dynamic
@@ -420,7 +426,7 @@ Fixes from a code review, each with a test.
 
 - **Best battery use no longer charges a day for energy the next day uses.** The replay paid for
   everything bought but gave nothing back for the energy left in its simulated battery at
-  midnight, so a winter evening that filled the battery for tomorrow made that day look dear.
+  midnight, so a winter evening that filled the battery for tomorrow made that day look expensive.
   This mattered most with only a few replayed days. Energy the battery holds more (or less) at
   the end of a day than at its start is now credited (or charged) at the value the plan gives it.
 - The comparison shows, under each best-use amount, the kWh that replay bought, plus a note:
@@ -555,7 +561,7 @@ Fixes from a code review, each with a test.
   conversion loss and battery wear, and the selling price from which it would pay. With
   the default rates, a kWh bought at a market price of 0 must be sold at about 180 €/MWh
   to break even, because the grid fees sit on every kWh bought. It also shows what
-  charging in the cheapest hour to avoid buying in the dearest one saves. The plan itself
+  charging in the cheapest hour to avoid buying in the most expensive one saves. The plan itself
   is unchanged: it already made these trades when they pay.
 - Not new: the plan already keeps battery for your usual consumption peaks (the typical
   highest quarter-hour per weekday and hour), since 2.0.
@@ -643,7 +649,7 @@ showed on a dynamic contract or with quarter-hour prices.
 - **A night window inside one day** (for example 01:00–06:00) made every day a winter
   day: the day after the window was taken as empty, without solar.
 - **The daily market average** was taken again from what was left of a day while its
-  prices were being dropped after 3 days. With quarter-hour prices that is the dear
+  prices were being dropped after 3 days. With quarter-hour prices that is the expensive
   evening, so the fixed contract's sell price (it follows the month's average), the fixed
   side of the replay and the break-even alerts were too high. A day's average now comes
   from the whole day only. Averages stored by an older version from quarter-hour prices

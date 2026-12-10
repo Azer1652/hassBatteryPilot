@@ -9,7 +9,7 @@ Two views, kept per month:
 * **With the battery strategy of each contract** - every night, yesterday is
   replayed quarter by quarter with your measured house load and solar: the
   planner runs every hour as it would have on that contract (charging in
-  cheap hours, exporting in dear ones, selling surplus solar, the winter night
+  cheap hours, exporting in expensive ones, selling surplus solar, the winter night
   target), and the battery simulator applies its commands. Each contract keeps
   its own simulated battery from day to day. This answers "what would each
   contract have cost me, with the battery used the best way for it".

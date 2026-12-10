@@ -226,7 +226,7 @@ configuration:
     description: "Leave empty to find it automatically. Needed to block export at negative prices."
   peak_shaving_switch:
     name: "Peak-shaving switch entity"
-    description: "Leave empty to find it automatically (switch …peak_shaving_mode). With it, Battery Pilot can let the grid feed the house up to the import limit and keep the battery for a dearer hour or for your peaks."
+    description: "Leave empty to find it automatically (switch …peak_shaving_mode). With it, Battery Pilot can let the grid feed the house up to the import limit and keep the battery for a more expensive hour or for your peaks."
   peak_shaving_limit:
     name: "Peak-shaving grid power entity"
     description: "Leave empty to find it automatically (number …peak_max_usable_grid_power). Battery Pilot sets it to the import limit when it switches peak shaving on."

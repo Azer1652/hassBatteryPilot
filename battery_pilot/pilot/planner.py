@@ -8,7 +8,7 @@ slot the battery can only do what the Solis can be told to do:
 * discharge - discharge on top of the house deficit and export the rest;
 * peak_shave - (only with the inverter's peak-shaving switch) the grid covers the
               house up to the import limit and the battery only what is above it:
-              the way to keep what is in the battery for a dearer hour;
+              the way to keep what is in the battery for a more expensive hour;
 * solar_hold - (only with the inverter's feed-in priority switch) solar surplus is
               exported and not stored: the way to keep room in the battery for hours
               in which the surplus cannot be sold (negative price, export limit, or
@@ -46,7 +46,7 @@ Two rules give way when the money clearly outweighs them:
   quarter-hour, at least the billed minimum, counts once in the 12-month
   average);
 * the winter no-export rule and the battery reserve: in "extreme" slots, where
-  selling pays even if the energy must be bought back at the dearest later
+  selling pays even if the energy must be bought back at the most expensive later
   price, the battery may be sold down to its minimum;
 * the winter no-export rule alone: in "resale" slots, where selling pays after
   buying the energy back at the cheapest later price in the plan, the battery
@@ -87,7 +87,7 @@ PEAK_MARGIN = 1.3   # real peaks vary around the learned typical one
 # normal plan by this much after the capacity cost (forecasts and prices are not exact).
 BOOST_STEP_KW = 0.5
 BOOST_MIN_GAIN_C = 25.0
-# A slot is "extreme" when selling a stored kWh beats buying it back at the dearest later price by this.
+# A slot is "extreme" when selling a stored kWh beats buying it back at the most expensive later price by this.
 EXTREME_MARGIN_C = 1.0
 # The plan is redone every few minutes from the measured SOC. Changing what the inverter does right now
 # must be worth this much, or the last few SOC points flip it back and forth (each flip is a full
@@ -294,7 +294,7 @@ def optimize(b: Battery, slots: list[Slot], soc0: float, targets: dict[int, floa
     # hour saves: on it alone the battery would be held all night just to be fuller at the end, also
     # before a sunny day that fills it anyway. So the choice between self-use and peak shaving is
     # made on a second valuation (`low`), with what is left worth only what the cheapest hour of
-    # the plan saves: keeping energy must pay within the plan, by being used in a dearer hour.
+    # the plan saves: keeping energy must pay within the plan, by being used in a more expensive hour.
     low_c_kwh = min(terminal_c_kwh, max(min(sl.buy for sl in slots) * b.eta_d - b.wear_c_kwh, 0.0))
     low = [-low_c_kwh * max(s - smin, 0) * e for s in levels] if peak_shave else None
     choice: list[list[int | str | None]] = [None] * T  # type: ignore[list-item]   # None: self-use
@@ -537,7 +537,7 @@ def cycling_pays(b: Battery, buys: list[float], loads: list[float], hold: float)
 
     `buys` and `loads` are the buy price (c/kWh) and the usual consumption (kWh) of each slot of the day
     the level applies to. A kWh bought at the cheapest of them, after the charge loss, is compared with
-    the kWh it replaces later, after the discharge loss and the wear. Later: the dearest slots that the
+    the kWh it replaces later, after the discharge loss and the wear. Later: the most expensive slots that the
     battery's energy between the peak buffer and the level would cover at the usual consumption. Prices
     and consumption only, not the SOC: the answer stays the same at every replan of the day."""
     if not buys:
@@ -770,7 +770,7 @@ def resale_slots(b: Battery, slots: list[Slot]) -> frozenset[int]:
 
 
 def extreme_slots(b: Battery, slots: list[Slot]) -> frozenset[int]:
-    """Slots where selling a stored kWh pays even if it has to be bought back at the dearest later price."""
+    """Slots where selling a stored kWh pays even if it has to be bought back at the most expensive later price."""
     out = set()
     overall = max(s.buy for s in slots) if slots else 0.0
     later = None

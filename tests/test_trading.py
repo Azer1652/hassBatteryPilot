@@ -36,7 +36,7 @@ def test_a_trade_breaks_even_only_at_a_high_selling_price():
 
 
 def test_the_sale_comes_after_the_purchase():
-    t = dyn({0: 300.0, 9: 0.0})["trade"]                      # dear first, cheap later: no trade in that order
+    t = dyn({0: 300.0, 9: 0.0})["trade"]                      # expensive first, cheap later: no trade in that order
     assert datetime.fromisoformat(t["buy_at"]) < datetime.fromisoformat(t["at"])
     assert t["margin_c"] < 0
     t = dyn({2: 0.0, 9: 300.0})["trade"]

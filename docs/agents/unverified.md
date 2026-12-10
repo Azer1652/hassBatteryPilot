@@ -39,5 +39,5 @@ update this file.
 | ENTSO-e price list | The list is an attribute of the *Average electricity price* sensor (read from the integration's source, version 0.7.5). | `prices.py`, `App.refresh` |
 
 A price modifier template in the ENTSO-e integration (VAT or fees added) makes the dynamic
-contract look dearer than it is: the app expects the bare market price and applies the contract
+contract look more expensive than it is: the app expects the bare market price and applies the contract
 formula itself. The app cannot detect this.

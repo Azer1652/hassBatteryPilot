@@ -67,7 +67,7 @@ the end of the night window, and no export. The target is set only when `night_c
 (cheapest night buy / eta_c < mean day buy × eta_d − wear): with the default day/night rates it
 does not, and a forced refill also made the plan hold the battery with a day-rate trickle charge
 in the evening. Tests that need a winter night charge use `fake_ha.CHEAP_NIGHT`. Rules that give way to money: in `extreme_slots()`
-(selling beats buying back at the dearest later price) export is allowed in winter and down to the
+(selling beats buying back at the most expensive later price) export is allowed in winter and down to the
 minimum (`Step.reserve`); in `resale_slots()` (selling beats buying back at the cheapest later price in
 the plan, after losses and wear: on dynamic the evening peak against the next cheap night) export is
 allowed in winter down to the reserve (`optimize(resale=)`, an ordinary discharge step, so the
@@ -202,7 +202,7 @@ car comes first in `decide` and uses the level down to `car_floor`.
 The level is kept only on a day when cycling the battery does not pay (`planner.cycling_pays`, asked in
 `make_plan` once per local day). The test runs over the whole day's slots that would carry the level,
 past hours included, so a replan later in the day gets the same answer. It compares the cheapest buy
-price over `eta_c` with the load-weighted mean buy of the dearest slots that the energy between
+price over `eta_c` with the load-weighted mean buy of the most expensive slots that the energy between
 `self_floor` and the level covers at the usual load, times `eta_d`, minus wear. On a day when cycling
 pays, its slots get no `hold` and the date goes into `Plan.winter_cycling` (in `to_json`; the page
 says which it is). Nothing else changes: the optimizer charges and discharges as it does without a

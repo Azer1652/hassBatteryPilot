@@ -1142,7 +1142,7 @@ class App:
     def _update_daily_market(self, now: datetime):
         """The average market price of each day, from days whose prices are complete. A day that is
         being dropped from the price archive (or has a gap) keeps the average it had: what is left of
-        it is its evening, which is dearer than the day."""
+        it is its evening, which is more expensive than the day."""
         by_day: dict[date, list[tuple[int, float]]] = {}
         for p in self.price_slots:
             by_day.setdefault(p.start.astimezone(self.tz).date(), []).append((p.minutes, p.eur_mwh))
@@ -1506,7 +1506,7 @@ class App:
                 diff = (s.get("with_strategy") or s.get("same_usage") or {}).get("dynamic_minus_fixed_eur")
                 extra = ""
                 if diff is not None:
-                    extra = (f" Over the stored months dynamic would have been {'cheaper' if diff < 0 else 'dearer'}"
+                    extra = (f" Over the stored months dynamic would have been {'cheaper' if diff < 0 else 'more expensive'}"
                              f" by about €{abs(diff):.0f}.")
                 await self.alert(f"Fixed price ends in {days} days",
                                  f"Your fixed price ends on {end}. When the new rates arrive, enter them in the app's "
@@ -1526,7 +1526,7 @@ class App:
                 else:
                     await self.alert("Market above your fixed day rate",
                                      f"The 30-day market average is €{avg30:.0f}/MWh, above your €{day_be:.0f} "
-                                     "break-even: every grid kWh is now dearer on dynamic.", key=None)
+                                     "break-even: every grid kWh is now more expensive on dynamic.", key=None)
             elif state == "between":
                 self.alerts["breakeven-state"] = state
 

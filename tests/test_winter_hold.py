@@ -123,7 +123,7 @@ def test_the_level_is_let_go_on_the_evening_before_a_sunny_day():
 
 # ---------------------------------------------------------------- days when cycling pays
 DAY = utc(2026, 1, 14, 0, 0)                       # local midnight
-SPREAD = {**{h: 50.0 for h in range(1, 6)}, **{h: 800.0 for h in range(17, 20)}}    # EUR/MWh: cheap night, dear evening
+SPREAD = {**{h: 50.0 for h in range(1, 6)}, **{h: 800.0 for h in range(17, 20)}}    # EUR/MWh: cheap night, expensive evening
 
 
 def hourly(days: list[dict[int, float]], base=300.0) -> list[PriceSlot]:
@@ -150,7 +150,7 @@ def test_cycling_pays_on_the_prices_not_on_the_contract():
     assert cycling_pays(b, *day_buys(OPTS, hourly([SPREAD])), 50)                      # a dynamic spread
     cheap = Options(battery_min_soc=10, winter_hold_soc=50, **CHEAP_NIGHT)
     assert cycling_pays(Battery.from_options(cheap), *day_buys(cheap, flat_day, "fixed"), 50)   # a cheap night rate
-    # Flat but for one dear evening: the day's mean says no, the dear hours the battery covers say yes.
+    # Flat but for one expensive evening: the day's mean says no, the expensive hours the battery covers say yes.
     evening = day_buys(OPTS, hourly([{h: 600.0 for h in range(17, 21)}]))
     buys = evening[0]
     assert min(buys) / b.eta_c > sum(buys) / len(buys) * b.eta_d - b.wear_c_kwh

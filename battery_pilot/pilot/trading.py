@@ -1,6 +1,6 @@
 """What trading with the battery would earn in the next hours, for the page.
 
-The plan already buys in cheap hours and sells in dear ones when that pays. It rarely does: every
+The plan already buys in cheap hours and sells in expensive ones when that pays. It rarely does: every
 bought kWh carries the grid fees, part of it is lost in the two conversions and the battery wears.
 `margins` shows the best pair of hours with the contract's own prices, so the page can say why
 the plan trades or does not. Display only: the plan decides with the same numbers in `planner`.

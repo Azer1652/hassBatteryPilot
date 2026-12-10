@@ -34,7 +34,7 @@ def test_plan_probe_reads_an_exported_settings_file_and_a_price_pattern(tmp_path
                      "--prices", "base=80,19-21=300", "--hours", "8"])
     out = capsys.readouterr().out
     assert "contract dynamic" in out and "min 20 %" in out
-    assert re.search(r"19:00 .* discharge", out) and not re.search(r"17:00 .* discharge", out)   # sells in the dear hours
+    assert re.search(r"19:00 .* discharge", out) and not re.search(r"17:00 .* discharge", out)   # sells in the expensive hours
 
 
 def test_plan_probe_price_pattern_and_solar():
